@@ -16,7 +16,7 @@ You need Node.js 22 or later. For local Supabase you also need Docker and the Su
 
 ## Accounts and workspaces
 
-Open the landing page and choose **Sign up free**. Create an account with your name, email, and password, then confirm the verification email. Local Supabase delivers mail to `http://localhost:54324`.
+Open the landing page and choose **Sign up free**. Enter your name, email, and password to create an account, and you are signed in immediately. No email confirmation is required.
 
 JEERA opens in the **Personal Workspace** by default. Student signups and sign-ins use the main auth pages, and every new account joins the shared class workspace automatically as a **student**. Students can form teams, create projects, and invite classmates to their team. Personal projects work in the Personal Workspace with the same Kanban board, backlog, sprints, and task hierarchy as team projects; create one from **Projects → New project**. Once a student joins a team, the workspace switcher in the sidebar lists that team so they can jump to its team workspace.
 
@@ -30,7 +30,7 @@ where email = 'mentor@example.com';
 
 Mentors land on the mentor dashboard and can invite students, manage workspace settings, and review every team. Invitations stay tied to verified email addresses.
 
-When Supabase cannot deliver a confirmation email — reserved domains such as `test.com`, or the project’s email rate limit — JEERA falls back to creating the account server-side as confirmed and signs the user in immediately. This requires `SUPABASE_SERVICE_ROLE_KEY`. Without it, signup returns a configuration message instead.
+Signups create the account server-side as confirmed using `SUPABASE_SERVICE_ROLE_KEY` and sign the user in immediately, skipping email verification. Existing unverified accounts are confirmed automatically on their next sign-in. Without the service role key, signup relies on Supabase Auth email confirmation.
 
 ## Verification
 

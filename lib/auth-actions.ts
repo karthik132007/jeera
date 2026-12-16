@@ -1,23 +1,12 @@
 "use server";
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import type { AuthError } from "@supabase/supabase-js";
 import { appUrl, configured } from "./config";
 import { db, service } from "./supabase";
 
 export type Result = { error?: string; success?: string };
 const emailSchema = z.email().max(254);
 const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(72);
-
-// Supabase refuses to send confirmation mail to reserved/test domains and when
-// the project email rate limit is exhausted. Both mean signup cannot complete
-// through the normal confirmation-email flow.
-const emailDeliveryBlocked = (error: AuthError) =>
-  error.code === "email_address_invalid" ||
-  error.code === "email_address_not_authorized" ||
-  error.code === "over_email_send_rate_limit" ||
-  error.code === "over_request_rate_limit" ||
-  /email address .* is invalid|rate limit/i.test(error.message);
 
 const adminClient = () => {
   try {
@@ -51,6 +40,21 @@ async function confirmExistingUser(
     if (data.users.length < 200) return false;
   }
   return false;
+}
+
+// Accounts are usable immediately; older unverified accounts are confirmed on
+// first sign-in instead of blocking the user behind an email link.
+async function signInWithoutVerification(
+  client: Awaited<ReturnType<typeof db>>,
+  email: string,
+  password: string,
+) {
+  const first = await client.auth.signInWithPassword({ email, password });
+  if (!first.error) return first;
+  const admin = adminClient();
+  if (!admin || first.error.code !== "email_not_confirmed") return first;
+  if (!(await confirmExistingUser(admin, email))) return first;
+  return client.auth.signInWithPassword({ email, password });
 }
 export async function authenticate(_: Result, form: FormData): Promise<Result> {
   const mode = String(form.get("mode"));
@@ -90,22 +94,8 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
       .max(120)
       .safeParse(form.get("full_name"));
     if (!name.success) return { error: "Enter your full name." };
-    const { data, error } = await client.auth.signUp({
-      email: email.data,
-      password: password.data,
-      options: {
-        data: { full_name: name.data },
-        emailRedirectTo: appUrl() + "/auth/confirm",
-      },
-    });
-    if (error) {
-      if (!emailDeliveryBlocked(error)) return { error: error.message };
-      const admin = adminClient();
-      if (!admin)
-        return {
-          error:
-            "Supabase could not send a confirmation email (blocked domain or rate limit). Set SUPABASE_SERVICE_ROLE_KEY on the server to allow confirmed signups without email, or disable Confirm email in Supabase Auth.",
-        };
+    const admin = adminClient();
+    if (admin) {
       const { error: createError } = await admin.auth.admin.createUser({
         email: email.data,
         password: password.data,
@@ -113,48 +103,45 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
         user_metadata: { full_name: name.data },
       });
       if (createError) {
-        if (/already|exists/i.test(createError.message)) {
-          const { error: existingLogin } = await client.auth.signInWithPassword(
-            {
-              email: email.data,
-              password: password.data,
-            },
-          );
-          if (!existingLogin) redirect("/dashboard");
-          if (
-            existingLogin.code === "email_not_confirmed" &&
-            (await confirmExistingUser(admin, email.data))
-          ) {
-            const { error: retry } = await client.auth.signInWithPassword({
-              email: email.data,
-              password: password.data,
-            });
-            if (!retry) redirect("/dashboard");
-          }
+        if (!/already|exists/i.test(createError.message))
+          return { error: createError.message };
+        const { error: existingLogin } = await signInWithoutVerification(
+          client,
+          email.data,
+          password.data,
+        );
+        if (existingLogin)
           return {
             error:
               "An account with this email already exists. Sign in instead.",
           };
-        }
-        return { error: createError.message };
+        redirect("/dashboard");
       }
-      const { error: loginError } = await client.auth.signInWithPassword({
-        email: email.data,
-        password: password.data,
-      });
+      const { error: loginError } = await signInWithoutVerification(
+        client,
+        email.data,
+        password.data,
+      );
       if (loginError) return { error: loginError.message };
       redirect("/dashboard");
     }
+    const { data, error } = await client.auth.signUp({
+      email: email.data,
+      password: password.data,
+      options: { data: { full_name: name.data } },
+    });
+    if (error) return { error: error.message };
     if (data.session) redirect("/dashboard");
     return {
-      success:
-        "Check your inbox to verify your email address, then sign in to join the workspace.",
+      error:
+        "Account created but sign-in requires server credentials. Set SUPABASE_SERVICE_ROLE_KEY on the server.",
     };
   }
-  const { data: auth, error } = await client.auth.signInWithPassword({
-    email: email.data,
-    password: password.data,
-  });
+  const { data: auth, error } = await signInWithoutVerification(
+    client,
+    email.data,
+    password.data,
+  );
   if (error) return { error: error.message };
   if (!auth.user) return { error: "Unable to sign in. Try again." };
   if (portal === "mentor") {
