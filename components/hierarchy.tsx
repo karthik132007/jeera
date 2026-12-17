@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  CornerDownRight,
   GitBranch,
   Layers3,
   ListTree,
@@ -35,17 +36,11 @@ const typePlurals: Record<IssueType, string> = {
   task: "Tasks",
   subtask: "Subtasks",
 };
-const childLabels: Record<IssueType, string> = {
-  epic: "stories",
-  story: "tasks",
-  task: "subtasks",
-  subtask: "children",
-};
 const typeIcons = {
   epic: Layers3,
   story: GitBranch,
   task: SquareCheck,
-  subtask: SquareCheck,
+  subtask: CornerDownRight,
 };
 function statusTone(status: Issue["status"]) {
   if (status === "Done") return "green";
@@ -99,7 +94,7 @@ export function IssueHierarchy({
   );
 
   const filterActive = Boolean(query.trim() || typeFilter || statusFilter);
-  const visibleIds = useMemo(() => {
+  const filtered = useMemo(() => {
     if (!filterActive) return null;
     const term = query.trim().toLowerCase();
     const matches = (issue: Issue) => {
@@ -113,27 +108,21 @@ export function IssueHierarchy({
       );
     };
     const visible = new Set<string>();
-    const includeBranch = (issue: Issue) => {
-      visible.add(issue.id);
-      for (const child of childrenByParent.get(issue.id) ?? [])
-        includeBranch(child);
-    };
+    const matching = new Set<string>();
     const visit = (issue: Issue): boolean => {
-      if (matches(issue)) {
-        includeBranch(issue);
-        return true;
-      }
+      const match = matches(issue);
+      if (match) matching.add(issue.id);
       let hasVisibleChild = false;
       for (const child of childrenByParent.get(issue.id) ?? [])
         if (visit(child)) hasVisibleChild = true;
-      if (hasVisibleChild) {
+      if (match || hasVisibleChild) {
         visible.add(issue.id);
         return true;
       }
       return false;
     };
     for (const root of roots) visit(root);
-    return visible;
+    return { visible, matching };
   }, [filterActive, query, typeFilter, statusFilter, childrenByParent, roots]);
 
   const counts = useMemo(() => {
@@ -173,13 +162,14 @@ export function IssueHierarchy({
   function collapseAll() {
     setCollapsed(new Set(childrenByParent.keys()));
   }
-  function render(issue: Issue, level: number) {
+  function render(issue: Issue) {
     const children = (childrenByParent.get(issue.id) ?? []).filter(
-      (child) => !visibleIds || visibleIds.has(child.id),
+      (child) => !filtered || filtered.visible.has(child.id),
     );
     const hasChildren = children.length > 0;
     const open = hasChildren && (filterActive || !collapsed.has(issue.id));
     const assignee = profiles.find((p) => p.id === issue.assignee_id);
+    const Icon = typeIcons[issue.type];
     const progress =
       issue.type === "epic" || issue.type === "story"
         ? descendantProgress(issue, issues)
@@ -187,19 +177,17 @@ export function IssueHierarchy({
     return (
       <li
         key={issue.id}
-        role="treeitem"
-        aria-level={level}
-        aria-selected={false}
-        aria-expanded={hasChildren ? open : undefined}
         className={
           "hierarchy-node type-" +
           issue.type +
           (open ? " open" : "") +
-          (filterActive ? " filtered" : "")
+          (filtered && !filtered.matching.has(issue.id)
+            ? " hierarchy-context"
+            : "")
         }
       >
         <div className="hierarchy-row">
-          {hasChildren ? (
+          {hasChildren && !filterActive ? (
             <button
               type="button"
               className={"hierarchy-toggle" + (open ? " open" : "")}
@@ -212,17 +200,16 @@ export function IssueHierarchy({
               <ChevronRight size={15} />
             </button>
           ) : (
-            <span className="hierarchy-toggle spacer" aria-hidden="true" />
+            <span className="hierarchy-toggle spacer" aria-hidden="true">
+              {hasChildren && <ChevronDown size={15} />}
+            </span>
           )}
           <span className={"type-icon " + issue.type} aria-hidden="true">
-            {(() => {
-              const Icon = typeIcons[issue.type];
-              return <Icon size={15} />;
-            })()}
+            <Icon size={16} />
           </span>
           <div className="hierarchy-title">
             <Link href={"/issues/" + issue.id}>
-              <small>{issue.issue_key}</small>
+              <small className="hierarchy-key">{issue.issue_key}</small>
               <span>{issue.title}</span>
             </Link>
             <div className="hierarchy-sub">
@@ -252,7 +239,8 @@ export function IssueHierarchy({
             )}
             {hasChildren && (
               <small className="hierarchy-child-count">
-                {children.length} {childLabels[issue.type]}
+                <ListTree size={12} aria-hidden="true" />
+                {children.length} {children.length === 1 ? "child" : "children"}
               </small>
             )}
             <Badge tone={statusTone(issue.status)}>{issue.status}</Badge>
@@ -278,18 +266,14 @@ export function IssueHierarchy({
             )}
           </div>
         </div>
-        {open && (
-          <ul className="hierarchy-children" role="group">
-            {children.map((child) => render(child, level + 1))}
-          </ul>
-        )}
+        {open && <ul className="hierarchy-children">{children.map(render)}</ul>}
       </li>
     );
   }
 
   if (!issues.length) return <Empty title="No issues yet" icon={ListTree} />;
 
-  const visibleCount = visibleIds ? visibleIds.size : issues.length;
+  const visibleCount = filtered ? filtered.matching.size : issues.length;
   return (
     <div className="hierarchy">
       {!compact && (
@@ -374,35 +358,38 @@ export function IssueHierarchy({
             </option>
           ))}
         </select>
-        {filterActive && (
-          <small className="hierarchy-count">
-            {visibleCount} of {issues.length}
+        {filterActive ? (
+          <small className="hierarchy-count" role="status">
+            {visibleCount} of {issues.length} issues match
           </small>
+        ) : (
+          <div className="push-right hierarchy-toolbar-actions">
+            <button
+              type="button"
+              className="button outline hierarchy-action"
+              onClick={expandAll}
+              disabled={!collapsed.size}
+            >
+              <ChevronDown size={14} />
+              Expand all
+            </button>
+            <button
+              type="button"
+              className="button outline hierarchy-action"
+              onClick={collapseAll}
+              disabled={collapsed.size === childrenByParent.size}
+            >
+              <ChevronRight size={14} />
+              Collapse all
+            </button>
+          </div>
         )}
-        <div className="push-right hierarchy-toolbar-actions">
-          <button
-            type="button"
-            className="button outline hierarchy-action"
-            onClick={expandAll}
-          >
-            <ChevronDown size={14} />
-            Expand all
-          </button>
-          <button
-            type="button"
-            className="button ghost hierarchy-action"
-            onClick={collapseAll}
-          >
-            <ChevronRight size={14} />
-            Collapse all
-          </button>
-        </div>
       </div>
       {roots.length && visibleCount ? (
-        <ul className="hierarchy-tree" role="tree" aria-label="Issue hierarchy">
+        <ul className="hierarchy-tree" aria-label="Issue hierarchy">
           {roots
-            .filter((root) => !visibleIds || visibleIds.has(root.id))
-            .map((root) => render(root, 1))}
+            .filter((root) => !filtered || filtered.visible.has(root.id))
+            .map(render)}
         </ul>
       ) : (
         <Empty

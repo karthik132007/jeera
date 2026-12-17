@@ -33,6 +33,7 @@ export type Profile = {
   interests: string[];
   github_username: string | null;
   github_user_id: number | null;
+  github_onboarding_complete: boolean;
   created_at: string;
 };
 export type Team = {
@@ -120,6 +121,7 @@ export type Todo = {
 export type WorkspaceDocument = {
   id: string;
   workspace_id: string;
+  project_id: string | null;
   uploaded_by: string;
   kind: "assignment" | "document";
   title: string;

@@ -18,7 +18,7 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
   create schema auth; create schema storage;
   create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);
   create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
+  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
   create table storage.objects(bucket_id text,name text);
   alter table storage.objects enable row level security;
   create publication supabase_realtime;
@@ -89,6 +89,16 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
   );
   await assert.rejects(db.query("update workspace_members set role='mentor'"));
   await assert.rejects(db.query("update profiles set github_user_id=42"));
+  assert.equal(
+    await scalar(
+      "select github_onboarding_complete result from profiles where id=$1",
+      [student],
+    ),
+    false,
+  );
+  await assert.rejects(
+    db.query("update profiles set github_onboarding_complete=true"),
+  );
   await as(lead);
   const team = await scalar<string>(
     "select create_team($1,'Engineers','Engineering','{}','{}',3,null,true) result",
@@ -539,6 +549,85 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
   await as(other);
   assert.equal(
     await scalar("select count(*)::int result from workspace_documents"),
+    1,
+  );
+  const sharedPath = "project-documents/" + project + "/" + lead + "/notes";
+  await as(mentor);
+  await db.query("update workspace_members set active=true where user_id=$1", [
+    student,
+  ]);
+  await as(lead);
+  await db.query(
+    "insert into storage.objects(bucket_id,name) values('jeera-files',$1)",
+    [sharedPath],
+  );
+  await db.query(
+    "insert into workspace_documents(workspace_id,project_id,kind,title,path,filename) values($1,$2,'document','Team notes',$3,'notes.pdf')",
+    [workspace, project, sharedPath],
+  );
+  await assert.rejects(
+    db.query(
+      "insert into workspace_documents(workspace_id,kind,title,path,filename) values($1,'assignment','Leaked',$2,'leaked.pdf')",
+      [workspace, "project-documents/" + project + "/" + lead + "/leaked"],
+    ),
+  );
+  await as(student);
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from workspace_documents where project_id=$1",
+      [project],
+    ),
+    1,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from storage.objects where name=$1",
+      [sharedPath],
+    ),
+    1,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "delete from storage.objects where name=$1 returning name",
+        [sharedPath],
+      )
+    ).rows.length,
+    0,
+  );
+  await as(other);
+  await assert.rejects(
+    db.query(
+      "insert into workspace_documents(workspace_id,project_id,kind,title,path,filename) values($1,$2,'document','Private notes',$3,'private.pdf')",
+      [
+        workspace,
+        personalProject,
+        "project-documents/" + personalProject + "/" + other + "/private",
+      ],
+    ),
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from workspace_documents where project_id=$1",
+      [project],
+    ),
+    0,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from storage.objects where name=$1",
+      [sharedPath],
+    ),
+    0,
+  );
+  await as(mentor);
+  assert.equal(
+    (
+      await db.query(
+        "delete from storage.objects where name=$1 returning name",
+        [sharedPath],
+      )
+    ).rows.length,
     1,
   );
   await db.exec("reset role");

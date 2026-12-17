@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Inbox, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { displayDate, initial } from "@/lib/domain";
+import { avatarStyle, displayDate, initial } from "@/lib/domain";
 import type { Activity, Profile } from "@/lib/types";
 
 export function PageHead({
@@ -86,19 +86,14 @@ export function Badge({
   return <span className={"badge " + tone}>{children}</span>;
 }
 export function Avatar({ person }: { person?: Profile }) {
+  const style = avatarStyle(person?.avatar_url);
   return (
     <span
       className="avatar"
       title={person?.full_name || "Unassigned"}
-      style={
-        person?.avatar_url?.startsWith("https://")
-          ? {
-              backgroundImage: "url(" + JSON.stringify(person.avatar_url) + ")",
-            }
-          : undefined
-      }
+      style={style}
     >
-      {person?.avatar_url?.startsWith("https://")
+      {style
         ? ""
         : person
           ? initial(person.full_name || person.username || "Student")

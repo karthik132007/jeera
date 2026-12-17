@@ -1,4 +1,6 @@
 import { Shell } from "@/components/shell";
+import { redirect } from "next/navigation";
+import { githubIdentityConfigured } from "@/lib/github";
 import { rows, workspace, workspaceProjects } from "@/lib/supabase";
 
 export const fetchCache = "force-no-store";
@@ -9,6 +11,11 @@ export default async function Layout({
   children: React.ReactNode;
 }) {
   const ctx = await workspace();
+  if (
+    ctx?.profile?.github_onboarding_complete === false &&
+    githubIdentityConfigured()
+  )
+    redirect("/onboarding");
   const [notifications, accessibleProjects, memberships] = ctx
     ? await Promise.all([
         ctx.client
@@ -59,6 +66,7 @@ export default async function Layout({
       name={
         ctx?.profile?.full_name || ctx?.profile?.username || "Workspace member"
       }
+      avatarUrl={ctx?.profile?.avatar_url}
       mentor={ctx?.mentor ?? false}
       workspaceName={ctx?.settings.name || "Personal Workspace"}
       ready={Boolean(ctx)}

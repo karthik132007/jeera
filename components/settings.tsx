@@ -1,13 +1,14 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Bell } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { displayDate } from "@/lib/domain";
-import { githubOAuthConfig } from "@/lib/github";
+import { githubIdentityConfigured } from "@/lib/github";
 import { loadGitHubProfile } from "@/lib/github-profile";
 import { GitHubActivity, GitHubIdentity } from "./github-profile";
 import type { Announcement, Notice, Profile } from "@/lib/types";
 import { ActionForm, Dialog, Field, TextArea } from "./forms";
-import { Badge, Empty, PageHead, Panel, Table } from "./presentation";
+import { Avatar, Badge, Empty, PageHead, Panel, Table } from "./presentation";
 
 export async function Notifications({ ctx }: { ctx: Context }) {
   const notices = await rows<Notice>(
@@ -68,7 +69,7 @@ export async function Notifications({ ctx }: { ctx: Context }) {
     </>
   );
 }
-export async function ProfileSettings({
+export function ProfileSettings({
   ctx,
   notice,
 }: {
@@ -76,10 +77,6 @@ export async function ProfileSettings({
   notice?: string;
 }) {
   const p = ctx.profile;
-  const github = p?.github_username
-    ? await loadGitHubProfile(p.github_username)
-    : { profile: null, commits: [] };
-  const canConnect = Boolean(githubOAuthConfig());
   return (
     <>
       <PageHead
@@ -102,12 +99,6 @@ export async function ProfileSettings({
                 value={p?.username}
                 required
               />
-              <Field
-                label="Avatar URL"
-                name="avatar_url"
-                type="url"
-                value={p?.avatar_url}
-              />
               <TextArea name="bio" label="Biography" value={p?.bio} />
               <Field
                 label="Skills"
@@ -123,6 +114,26 @@ export async function ProfileSettings({
           </div>
         </Panel>
         <div className="form-stack">
+          <Panel title="Profile picture">
+            <div className="padded profile-picture">
+              <Avatar person={p ?? undefined} />
+              <ActionForm
+                operation="profile.avatar"
+                label="Upload profile picture"
+              >
+                <label>
+                  Image file
+                  <input
+                    name="avatar"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    required
+                  />
+                </label>
+                <small>PNG, JPEG, or WebP, up to 5 MB.</small>
+              </ActionForm>
+            </div>
+          </Panel>
           <Panel title="Account">
             <div className="padded">
               <p>{ctx.user.email}</p>
@@ -134,21 +145,45 @@ export async function ProfileSettings({
               </Link>
             </div>
           </Panel>
-          <GitHubIdentity
-            username={p?.github_username ?? null}
-            profile={github.profile}
-            notice={notice}
-            canConnect={canConnect}
-          />
         </div>
       </div>
-      {p?.github_username && (
-        <GitHubActivity
-          username={p.github_username}
-          profile={github.profile}
-          commits={github.commits}
-        />
-      )}
+      <Suspense
+        fallback={
+          <Panel title="GitHub">
+            <p className="padded muted">Loading GitHub activity…</p>
+          </Panel>
+        }
+      >
+        <ProfileGitHub ctx={ctx} notice={notice} />
+      </Suspense>
+    </>
+  );
+}
+
+async function ProfileGitHub({
+  ctx,
+  notice,
+}: {
+  ctx: Context;
+  notice?: string;
+}) {
+  const profile = ctx.profile;
+  const github = profile?.github_username
+    ? await loadGitHubProfile(
+        ctx,
+        profile.github_username,
+        profile.github_user_id,
+      )
+    : null;
+  return (
+    <>
+      <GitHubIdentity
+        username={github?.username ?? null}
+        profile={github?.profile ?? null}
+        notice={notice}
+        canConnect={githubIdentityConfigured()}
+      />
+      {github && <GitHubActivity {...github} />}
     </>
   );
 }

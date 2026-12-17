@@ -2,7 +2,12 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { workspace } from "@/lib/supabase";
-import { githubAppConfig, githubOAuthConfig, callback } from "@/lib/github";
+import {
+  githubAppConfig,
+  githubIdentityConfigured,
+  githubOAuthConfig,
+  callback,
+} from "@/lib/github";
 import { appUrl } from "@/lib/config";
 export async function GET(request: Request) {
   const ctx = await workspace();
@@ -13,7 +18,18 @@ export async function GET(request: Request) {
     });
   const search = new URL(request.url).searchParams;
   const pid = search.get("project");
-  const repo = search.get("repo");
+  const onboarding = !pid && search.get("flow") === "onboarding";
+  const repo =
+    search
+      .get("repo")
+      ?.trim()
+      .replace(/^https:\/\/github\.com\//i, "")
+      .replace(/\/$/, "")
+      .replace(/\.git$/i, "") ?? null;
+  if (!githubIdentityConfigured())
+    return NextResponse.redirect(
+      new URL(onboarding ? "/onboarding" : "/profile?github=failed", appUrl()),
+    );
   if (pid) {
     if (!githubAppConfig())
       return new Response(
@@ -25,7 +41,9 @@ export async function GET(request: Request) {
     if (
       !z.uuid().safeParse(pid).success ||
       !repo ||
-      !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(repo)
+      !/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repo) ||
+      repo.endsWith("/.") ||
+      repo.endsWith("/..")
     )
       return new Response("Enter a GitHub repository as owner/name.", {
         status: 400,
@@ -37,7 +55,7 @@ export async function GET(request: Request) {
   const state = crypto.randomUUID();
   (await cookies()).set(
     "jeera_github",
-    JSON.stringify({ state, pid, repo, user: ctx.user.id }),
+    JSON.stringify({ state, pid, repo, onboarding, user: ctx.user.id }),
     {
       httpOnly: true,
       sameSite: "lax",

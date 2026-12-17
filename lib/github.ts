@@ -17,6 +17,10 @@ export function githubOAuthConfig() {
   return client && secret ? { client, secret } : null;
 }
 
+export function githubIdentityConfigured() {
+  return Boolean(githubOAuthConfig() && process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
 export function githubAppConfig() {
   const { GITHUB_APP_ID: id, GITHUB_APP_SLUG: slug } = process.env;
   const key = normalizePrivateKey(process.env.GITHUB_APP_PRIVATE_KEY);
@@ -37,9 +41,15 @@ const apiHeaders = {
   "User-Agent": "JEERA",
 };
 
-export async function githubApi(path: string, token: string) {
+export async function githubApi(path: string, token: string, body?: unknown) {
   const result = await fetch("https://api.github.com" + path, {
-    headers: { ...apiHeaders, Authorization: "Bearer " + token },
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...apiHeaders,
+      Authorization: "Bearer " + token,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
     signal: AbortSignal.timeout(15000),
   });
@@ -106,82 +116,128 @@ export type GitHubCommit = {
   repo: string;
 };
 
-export async function githubUserProfile(username: string) {
+async function githubPublicApi(path: string) {
+  const token = process.env.GITHUB_PUBLIC_API_TOKEN;
+  const response = await fetch("https://api.github.com" + path, {
+    headers: {
+      ...apiHeaders,
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    next: { revalidate: 300 },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw Error("GitHub API returned " + response.status);
+  return response.json() as Promise<unknown>;
+}
+
+export async function githubUserProfile(
+  username: string,
+  userId: number | null,
+) {
   try {
-    const response = await fetch(
-      "https://api.github.com/users/" + encodeURIComponent(username),
-      {
-        headers: apiHeaders,
-        next: { revalidate: 600 },
-        signal: AbortSignal.timeout(8000),
-      },
+    return githubUserSchema.parse(
+      await githubPublicApi(
+        userId ? "/user/" + userId : "/users/" + encodeURIComponent(username),
+      ),
     );
-    if (!response.ok) return null;
-    const parsed = githubUserSchema.safeParse(await response.json());
-    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-const publicEventSchema = z.object({
-  type: z.string(),
-  created_at: z.string(),
-  repo: z.object({ name: z.string() }),
-  payload: z
-    .object({
-      commits: z
-        .array(
-          z.object({
-            sha: z.string(),
-            message: z.string(),
-            url: z.string().optional(),
-            author: z.object({ username: z.string().optional() }).optional(),
-          }),
-        )
-        .optional(),
-    })
-    .optional(),
+const commitSchema = z.object({
+  sha: z.string(),
+  html_url: z.url({ protocol: /^https$/ }),
+  author: z.object({ login: z.string(), id: z.number() }).nullish(),
+  commit: z.object({
+    message: z.string(),
+    author: z.object({ date: z.iso.datetime({ offset: true }) }).nullish(),
+    committer: z.object({ date: z.iso.datetime({ offset: true }) }).nullish(),
+  }),
 });
 
-export async function githubPublicCommits(username: string) {
+function normalizeCommit(commit: z.infer<typeof commitSchema>, repo: string) {
+  const date = commit.commit.author?.date ?? commit.commit.committer?.date;
+  if (!date) return null;
+  return {
+    id: commit.sha,
+    title:
+      commit.commit.message.split("\n")[0] ||
+      "Commit " + commit.sha.slice(0, 7),
+    url: commit.html_url,
+    date: new Date(date).toISOString(),
+    repo,
+  };
+}
+
+const searchResultSchema = z.object({
+  incomplete_results: z.boolean(),
+  items: z.array(z.unknown()),
+});
+const publicCommitSchema = commitSchema.extend({
+  repository: z.object({ full_name: z.string(), private: z.literal(false) }),
+});
+
+export async function githubPublicCommits(
+  username: string,
+  userId: number | null,
+) {
   const commits: GitHubCommit[] = [];
+  let incomplete = false;
+  const since = new Date(Date.now() - 13 * 7 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   try {
     for (let page = 1; page <= 3; page++) {
-      const response = await fetch(
-        "https://api.github.com/users/" +
-          encodeURIComponent(username) +
-          "/events/public?per_page=100&page=" +
-          page,
-        {
-          headers: apiHeaders,
-          next: { revalidate: 600 },
-          signal: AbortSignal.timeout(8000),
-        },
+      const query = new URLSearchParams({
+        q: "author:" + username + " author-date:>=" + since + " is:public",
+        sort: "author-date",
+        order: "desc",
+        per_page: "100",
+        page: String(page),
+      });
+      const result = searchResultSchema.parse(
+        await githubPublicApi("/search/commits?" + query),
       );
-      if (!response.ok) break;
-      const parsed = z
-        .array(publicEventSchema)
-        .safeParse(await response.json());
-      if (!parsed.success) break;
-      for (const event of parsed.data) {
-        if (event.type !== "PushEvent") continue;
-        for (const commit of event.payload?.commits ?? []) {
-          commits.push({
-            id: commit.sha,
-            title: commit.message.split("\n")[0],
-            url:
-              commit.url ||
-              "https://github.com/" + event.repo.name + "/commit/" + commit.sha,
-            date: event.created_at,
-            repo: event.repo.name,
-          });
-        }
+      incomplete ||= result.incomplete_results;
+      for (const item of result.items) {
+        const { data: commit } = publicCommitSchema.safeParse(item);
+        if (!commit || (userId !== null && commit.author?.id !== userId))
+          continue;
+        const normalized = normalizeCommit(commit, commit.repository.full_name);
+        if (normalized) commits.push(normalized);
       }
-      if (parsed.data.length < 100) break;
+      if (result.items.length < 100) return { commits, incomplete };
     }
   } catch {
-    return commits;
+    return { commits, incomplete: true };
   }
-  return commits;
+  return { commits, incomplete: true };
+}
+
+export async function githubRepositoryCommits(
+  repo: { id: number; installation_id: number; full_name: string },
+  config: NonNullable<ReturnType<typeof githubAppConfig>>,
+) {
+  const { token } = z.object({ token: z.string() }).parse(
+    await githubApi(
+      "/app/installations/" + repo.installation_id + "/access_tokens",
+      appJwt(config),
+      {
+        repository_ids: [repo.id],
+        permissions: { contents: "read" },
+      },
+    ),
+  );
+  const path = repo.full_name.split("/").map(encodeURIComponent).join("/");
+  const result = z
+    .array(z.unknown())
+    .parse(await githubApi("/repos/" + path + "/commits?per_page=15", token));
+  return result.flatMap((item) => {
+    const { data: commit } = commitSchema.safeParse(item);
+    const normalized = commit && normalizeCommit(commit, repo.full_name);
+    return normalized
+      ? [{ ...normalized, actor: commit.author?.login ?? null }]
+      : [];
+  });
 }

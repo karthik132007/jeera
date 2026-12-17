@@ -63,6 +63,13 @@ export function initial(name: string) {
       .toUpperCase() || "S"
   );
 }
+
+export function avatarStyle(url: string | null | undefined) {
+  return url &&
+    /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)/.test(url)
+    ? { backgroundImage: "url(" + JSON.stringify(url) + ")" }
+    : undefined;
+}
 export function displayDate(date: string | null | undefined) {
   return date
     ? new Intl.DateTimeFormat("en", {

@@ -30,7 +30,7 @@ import { Brand } from "./brand";
 import { WorkspaceLink } from "./workspace-link";
 import { SidebarProjects } from "./sidebar-projects";
 import { parseBoolean, usePersistentState } from "./use-persistent-state";
-import { initial } from "@/lib/domain";
+import { avatarStyle, initial } from "@/lib/domain";
 import { signOut } from "@/lib/auth-actions";
 import { workspaceColorFor, type WorkspaceColor } from "@/lib/workspace-color";
 import type { ProjectWithAccess } from "@/lib/types";
@@ -65,6 +65,7 @@ const management: NavItem[] = [
 export function Shell({
   children,
   name,
+  avatarUrl,
   workspaceName,
   mentor,
   unread,
@@ -75,6 +76,7 @@ export function Shell({
 }: {
   children: ReactNode;
   name: string;
+  avatarUrl?: string | null;
   workspaceName: string;
   mentor: boolean;
   unread: number;
@@ -89,6 +91,7 @@ export function Shell({
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [workspaceMenu, setWorkspaceMenu] = useState(false);
+  const avatar = avatarStyle(avatarUrl);
   const sidebarKey = "jeera:sidebar:" + scope + ":";
   const [workspaceOpen, setWorkspaceOpen] = usePersistentState(
     sidebarKey + "workspace-open",
@@ -324,7 +327,9 @@ export function Shell({
               className="user-link"
               title="Profile settings"
             >
-              <span className="avatar">{initial(name)}</span>
+              <span className="avatar" style={avatar}>
+                {!avatar && initial(name)}
+              </span>
               <span>
                 <strong>{name}</strong>
                 <small>{mentor ? "Mentor" : "Student"}</small>
@@ -395,8 +400,9 @@ export function Shell({
                 className="avatar header-avatar"
                 href="/profile"
                 aria-label="Profile settings"
+                style={avatar}
               >
-                {initial(name)}
+                {!avatar && initial(name)}
               </Link>
             </div>
           </header>

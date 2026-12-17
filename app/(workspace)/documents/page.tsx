@@ -4,8 +4,12 @@ import { Documents } from "@/components/documents";
 import { Empty, PageHead, Panel } from "@/components/presentation";
 import { Button } from "@/components/ui/button";
 
-export default async function Page() {
-  const ctx = await workspace();
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ project?: string }>;
+}) {
+  const [ctx, query] = await Promise.all([workspace(), searchParams]);
   if (!ctx)
     return (
       <>
@@ -23,5 +27,5 @@ export default async function Page() {
         </Panel>
       </>
     );
-  return <Documents ctx={ctx} />;
+  return <Documents ctx={ctx} projectId={query.project} />;
 }

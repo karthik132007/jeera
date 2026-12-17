@@ -75,6 +75,19 @@ const assignment = z.object({
 });
 const textId = z.object({ id: uuid });
 
+function avatarContentType(header: Buffer) {
+  if (header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
+    return "image/png";
+  if (header.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex")))
+    return "image/jpeg";
+  if (
+    header.toString("ascii", 0, 4) === "RIFF" &&
+    header.toString("ascii", 8, 12) === "WEBP"
+  )
+    return "image/webp";
+  return null;
+}
+
 export async function mutate(_: Result, form: FormData): Promise<Result> {
   const context = await workspace();
   if (!context)
@@ -457,29 +470,36 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         const v = parse(
           z.object({
             kind: z.enum(["assignment", "document"]),
+            project_id: uuid,
             title: z.string().trim().max(200),
             notes: body,
           }),
         );
-        if (v.kind === "document" && !context.mentor)
-          throw Error("Mentor access required");
+        const shared = await client.rpc("can_share_project_files", {
+          w,
+          p: v.project_id,
+        });
+        if (shared.error) throw Error(shared.error.message);
+        if (!shared.data)
+          throw Error("Choose a shared team project you can access.");
         const files = form
           .getAll("files")
           .filter(
             (file): file is File => file instanceof File && file.size > 0,
           );
-        const attachments = await upload("documents", w);
+        const attachments = await upload("project-documents", v.project_id);
         if (!attachments.length) throw Error("Choose a file to upload.");
         const rows = attachments.map((attachment, index) => ({
           workspace_id: w,
+          project_id: v.project_id,
           uploaded_by: user.id,
           kind: v.kind,
           title:
             v.title && attachments.length === 1
               ? v.title
               : v.title
-                ? v.title + " · " + attachment.filename
-                : attachment.filename,
+                ? (v.title + " · " + attachment.filename).slice(0, 200)
+                : attachment.filename.slice(0, 200),
           notes: v.notes,
           path: attachment.path,
           filename: attachment.filename,
@@ -490,17 +510,21 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
           .from("workspace_documents")
           .insert(rows)
           .select("id");
+        destination = "/documents?project=" + v.project_id;
         break;
       }
       case "document.delete": {
         const { id } = parse(textId);
         const document = await client
           .from("workspace_documents")
-          .select("path")
+          .select("path,uploaded_by")
           .eq("id", id)
+          .eq("workspace_id", w)
           .maybeSingle();
         if (document.error) throw Error(document.error.message);
         if (!document.data) throw Error("Document not found");
+        if (document.data.uploaded_by !== user.id && !context.mentor)
+          throw Error("You can only delete files you shared.");
         const removal = await client.storage
           .from("jeera-files")
           .remove([document.data.path]);
@@ -509,6 +533,7 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
           .from("workspace_documents")
           .delete()
           .eq("id", id)
+          .eq("workspace_id", w)
           .select("id")
           .single();
         break;
@@ -566,7 +591,6 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
               .string()
               .regex(/^[a-zA-Z0-9_-]{3,30}$/)
               .transform((v) => v.toLowerCase()),
-            avatar_url: optionalUrl,
             bio: body,
             skills: list,
             interests: list,
@@ -574,12 +598,46 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         );
         result = await client
           .from("profiles")
-          .update({
-            ...v,
-            avatar_url: v.avatar_url || null,
-            updated_at: new Date().toISOString(),
-          })
+          .update({ ...v, updated_at: new Date().toISOString() })
           .eq("id", user.id);
+        break;
+      }
+      case "profile.avatar": {
+        const file = form.get("avatar");
+        if (
+          !(file instanceof File) ||
+          !file.size ||
+          file.size > 5 * 1024 * 1024
+        )
+          throw Error("Choose a profile picture up to 5 MB.");
+        const contentType = avatarContentType(
+          Buffer.from(await file.slice(0, 12).arrayBuffer()),
+        );
+        if (!contentType) throw Error("Choose a PNG, JPEG, or WebP image.");
+        const avatars = client.storage.from("jeera-avatars");
+        const folder = user.id + "/";
+        const path =
+          folder + crypto.randomUUID() + "." + contentType.split("/")[1];
+        const uploadResult = await avatars.upload(path, file, { contentType });
+        if (uploadResult.error) throw Error(uploadResult.error.message);
+        const url = avatars.getPublicUrl(path).data.publicUrl;
+        result = await client
+          .from("profiles")
+          .update({ avatar_url: url, updated_at: new Date().toISOString() })
+          .eq("id", user.id)
+          .select("id")
+          .single();
+        if (result.error) {
+          await avatars.remove([path]);
+          break;
+        }
+        const previous = context.profile?.avatar_url;
+        const prefix = avatars.getPublicUrl(folder).data.publicUrl;
+        if (previous?.startsWith(prefix)) {
+          const oldPath = previous.slice(prefix.length);
+          if (/^[0-9a-f-]+\.(png|jpeg|webp)$/.test(oldPath))
+            await avatars.remove([folder + oldPath]);
+        }
         break;
       }
       case "mentor.invite": {

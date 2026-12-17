@@ -12,6 +12,13 @@ import { Badge, Empty, Panel } from "./presentation";
 import { Button } from "./ui/button";
 
 const WEEKS = 13;
+export function githubIdentityNotice(notice: string) {
+  if (notice === "connected") return "GitHub identity connected.";
+  if (notice === "denied") return "GitHub authorization was declined.";
+  if (notice === "account-linked")
+    return "This GitHub account is connected to another JEERA account.";
+  return "GitHub authorization could not be completed. Try connecting again.";
+}
 
 function commitCalendar(commits: GitHubCommit[]) {
   const counts = new Map<string, number>();
@@ -66,9 +73,7 @@ export function GitHubIdentity({
             role="status"
             className={notice === "connected" ? "success-text" : "error-text"}
           >
-            {notice === "connected"
-              ? "GitHub identity connected."
-              : "GitHub authorization could not be completed."}
+            {githubIdentityNotice(notice)}
           </p>
         )}
         {username ? (
@@ -157,9 +162,8 @@ export function GitHubIdentity({
           </form>
         ) : (
           <p className="muted">
-            GitHub OAuth is not configured. Add{" "}
-            <code>GITHUB_APP_CLIENT_ID</code> and{" "}
-            <code>GITHUB_APP_CLIENT_SECRET</code> to the server environment.
+            GitHub connection is unavailable until the workspace integration is
+            configured.
           </p>
         )}
       </div>
@@ -171,12 +175,15 @@ export function GitHubActivity({
   username,
   profile,
   commits,
+  incomplete,
 }: {
   username: string;
   profile: GitHubUserProfile | null;
   commits: GitHubCommit[];
+  incomplete: boolean;
 }) {
   const days = commitCalendar(commits);
+  const count = days.reduce((total, day) => total + day.count, 0);
   const recent = commits.slice(0, 6);
   return (
     <Panel
@@ -192,13 +199,13 @@ export function GitHubActivity({
           <div className="commit-map-head">
             <span className="muted">Last {WEEKS} weeks</span>
             <strong>
-              {commits.length} {commits.length === 1 ? "commit" : "commits"}
+              {count} {count === 1 ? "commit" : "commits"}
             </strong>
           </div>
           <div
             className="commit-map"
             role="img"
-            aria-label={`${commits.length} GitHub commits over the last ${WEEKS} weeks`}
+            aria-label={`${count} GitHub commits over the last ${WEEKS} weeks`}
           >
             {days.map((day) => (
               <span
@@ -218,6 +225,12 @@ export function GitHubActivity({
               />
             ))}
           </div>
+          {incomplete && (
+            <small className="github-activity-notice">
+              Some GitHub results are unavailable or have reached the search
+              limit.
+            </small>
+          )}
           <div className="commit-map-foot">
             <span>Less</span>
             {[0, 1, 2, 3, 4].map((level) => (
@@ -259,8 +272,12 @@ export function GitHubActivity({
             </ul>
           ) : (
             <Empty
-              title="No commits found yet"
-              detail="Push commits to GitHub and they will appear in your commit map."
+              title={
+                incomplete
+                  ? "Commit results unavailable"
+                  : "No recent commits found"
+              }
+              detail="Activity includes commits on public default branches and pushes recorded in linked projects."
               icon={GitCommitHorizontal}
             />
           )}

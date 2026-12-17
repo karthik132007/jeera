@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { GitBranch, GitPullRequest } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
-import { githubConfig, githubAppConfig } from "@/lib/github";
+import {
+  githubConfig,
+  githubAppConfig,
+  githubRepositoryCommits,
+} from "@/lib/github";
 import { displayDate } from "@/lib/domain";
 import { Badge, Empty, Panel, Table } from "./presentation";
 import { Button } from "./ui/button";
@@ -9,6 +13,7 @@ import { Field } from "./forms";
 
 type Repo = {
   id: number;
+  installation_id: number;
   full_name: string;
   html_url: string;
   active: boolean;
@@ -24,12 +29,12 @@ type Event = {
   state: string | null;
   occurred_at: string;
 };
-export function githubData(ctx: Context, id: string) {
-  return Promise.all([
+export async function githubData(ctx: Context, id: string) {
+  const [repos, events] = await Promise.all([
     rows<Repo>(
       ctx.client
         .from("github_repositories")
-        .select("id,full_name,html_url,active")
+        .select("id,installation_id,full_name,html_url,active")
         .eq("project_id", id),
     ),
     rows<Event>(
@@ -41,15 +46,63 @@ export function githubData(ctx: Context, id: string) {
         .limit(200),
     ),
   ]);
+  const active = repos.filter((repo) => repo.active);
+  const config = githubAppConfig();
+  const history = config
+    ? await Promise.allSettled(
+        active.map(async (repo) => {
+          const commits = await githubRepositoryCommits(repo, config);
+          return commits.map((commit): Event => ({
+            repository_id: repo.id,
+            kind: "commit",
+            external_id: commit.id,
+            issue_id: null,
+            actor_login: commit.actor,
+            title: commit.title,
+            url: commit.url,
+            state: null,
+            occurred_at: commit.date,
+          }));
+        }),
+      )
+    : [];
+  const merged = new Map<string, Event>();
+  const key = (row: Event) =>
+    [row.repository_id, row.kind, row.external_id].join(":");
+  for (const result of history) {
+    if (result.status === "fulfilled")
+      for (const event of result.value) merged.set(key(event), event);
+  }
+  for (const event of events) merged.set(key(event), event);
+  return {
+    repos,
+    events: [...merged.values()]
+      .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+      .slice(0, 200),
+    historyUnavailable:
+      active.length > 0 &&
+      (!config || history.some((entry) => entry.status === "rejected")),
+  };
 }
 
+const notices: Record<string, string> = {
+  connected: "Repository linked.",
+  denied: "GitHub authorization was declined.",
+  "repository-access":
+    "Check the repository name and authorize with a GitHub account that has repository admin access.",
+  "app-access":
+    "Install the JEERA GitHub App on this repository and confirm that the installation is active.",
+  "already-linked": "This repository is already linked to another project.",
+  failed: "GitHub connection failed. Try linking the repository again.",
+};
+
 export function GitHubProject({
-  data: [repos, events],
+  data: { repos, events, historyUnavailable },
   id,
   manage,
   notice,
 }: {
-  data: [Repo[], Event[]];
+  data: Awaited<ReturnType<typeof githubData>>;
   id: string;
   manage: boolean;
   notice?: string;
@@ -60,8 +113,15 @@ export function GitHubProject({
     <>
       <Panel
         title="Connected repositories"
-        description="Connected repositories from the JEERA GitHub App."
+        description="Repositories that share commits and pull requests with this project."
       >
+        <p className="padded muted">
+          To connect your personal GitHub account, go to{" "}
+          <Link className="more" href="/profile">
+            Profile settings
+          </Link>
+          .
+        </p>
         {notice && (
           <p
             className={
@@ -70,9 +130,7 @@ export function GitHubProject({
             }
             role="status"
           >
-            {notice === "connected"
-              ? "Repository linked."
-              : "GitHub connection failed. Check installation and repository admin access."}
+            {Object.hasOwn(notices, notice) ? notices[notice] : notices.failed}
           </p>
         )}
         {repos.length ? (
@@ -92,31 +150,16 @@ export function GitHubProject({
         {manage && (
           <div className="padded form-stack">
             {config ? (
-              <>
-                <Button asChild variant="outline">
-                  <a
-                    href={
-                      "https://github.com/apps/" +
-                      config.slug +
-                      "/installations/new"
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <GitBranch size={16} /> Install GitHub App
-                  </a>
-                </Button>
-                <form action="/api/github/start" className="form-stack">
-                  <input type="hidden" name="project" value={id} />
-                  <Field
-                    label="Repository"
-                    name="repo"
-                    placeholder="owner/repository"
-                    required
-                  />
-                  <Button>Authorize and link repository</Button>
-                </form>
-              </>
+              <form action="/api/github/start" className="form-stack">
+                <input type="hidden" name="project" value={id} />
+                <Field
+                  label="Project repository"
+                  name="repo"
+                  placeholder="owner/repository or GitHub URL"
+                  required
+                />
+                <Button>Link repository</Button>
+              </form>
             ) : (
               <p className="muted">
                 {appConfig
@@ -129,6 +172,7 @@ export function GitHubProject({
       </Panel>
       <div className="dashboard-grid">
         {[
+          ["Commits", events.filter((e) => e.kind === "commit").length],
           [
             "Open pull requests",
             events.filter(
@@ -165,8 +209,14 @@ export function GitHubProject({
       </div>
       <Panel
         title="Development activity"
-        description="Recent commits, pull requests, and reviews received from GitHub."
+        description="Recent default-branch commits and activity received from GitHub."
       >
+        {historyUnavailable && (
+          <p className="padded muted" role="status">
+            Some repository history is unavailable. Check the GitHub App
+            installation and its Contents read permission.
+          </p>
+        )}
         {events.length ? (
           <Table
             headers={["Activity", "Contributor", "Status", "Issue", "Date"]}
