@@ -39,11 +39,11 @@ export function LandingMobileMenu() {
       {open && (
         <div id="landing-mobile-panel" className="landing-mobile-panel">
           <nav aria-label="Mobile primary">
-            <a href="#workflow" onClick={() => setOpen(false)}>
-              Workflow
-            </a>
             <a href="#product" onClick={() => setOpen(false)}>
               Product
+            </a>
+            <a href="#workflow" onClick={() => setOpen(false)}>
+              Workflow
             </a>
             <a href="#features" onClick={() => setOpen(false)}>
               Features

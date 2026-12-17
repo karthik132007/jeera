@@ -23,6 +23,8 @@
   },
   "homepage": "https://github.com/Akhilyalamanchili/jeera#readme",
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "@hookform/resolvers": "^7.0.16",
     "@radix-ui/react-slot": "^1.5.3",
     "@supabase/ssr": "^0.12.7",
