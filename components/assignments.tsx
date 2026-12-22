@@ -1,4 +1,4 @@
-import { assignmentData } from "@/lib/assignment-data";
+import { assignmentData, unfinishedUploads } from "@/lib/assignment-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClipboardList } from "lucide-react";
@@ -22,7 +22,7 @@ export async function Assignments({
   filter?: string;
 }) {
   const { client } = ctx;
-  const [history, profiles, teams, studentRows] = await Promise.all([
+  const [history, profiles, teams, studentRows, uploads] = await Promise.all([
     assignmentData(ctx, id, ctx.mentor && !id),
     ctx.mentor
       ? rows<Profile>(
@@ -51,6 +51,7 @@ export async function Assignments({
             .eq("active", true),
         )
       : [],
+    ctx.mentor && !id ? unfinishedUploads(ctx) : [],
   ]);
   const {
     assignments,
@@ -71,6 +72,15 @@ export async function Assignments({
     );
   };
   if (!id) {
+    const recipients = {
+      students: profiles
+        .filter((p) => studentRows.some((s) => s.user_id === p.id))
+        .map((p) => ({
+          value: p.id,
+          label: p.full_name || p.username || p.id,
+        })),
+      teams: teams.map((t) => ({ value: t.id, label: t.name })),
+    };
     const list = assignments.filter(
       (a) =>
         !filter ||
@@ -93,19 +103,33 @@ export async function Assignments({
           actions={
             ctx.mentor && (
               <Dialog title="Create assignment" trigger="Create assignment">
-                <AssignmentForm
-                  students={profiles
-                    .filter((p) => studentRows.some((s) => s.user_id === p.id))
-                    .map((p) => ({
-                      value: p.id,
-                      label: p.full_name || p.username || p.id,
-                    }))}
-                  teams={teams.map((t) => ({ value: t.id, label: t.name }))}
-                />
+                <AssignmentForm {...recipients} />
               </Dialog>
             )
           }
         />
+        {uploads.map((file) => (
+          <Panel
+            key={file.id}
+            title={file.title || "Unfinished assignment"}
+            description="Only the uploaded file was saved. Complete the details and select recipients to create the assignment."
+            action={
+              <Dialog title="Finish assignment" trigger="Finish assignment">
+                <AssignmentForm {...recipients} recovered={file} />
+              </Dialog>
+            }
+          >
+            <div className="padded file-links">
+              <Badge>Not published</Badge>
+              {file.url ? (
+                <a href={file.url}>{file.filename}</a>
+              ) : (
+                file.filename
+              )}{" "}
+              · {displayDate(file.created)}
+            </div>
+          </Panel>
+        ))}
         {!ctx.mentor && (
           <nav className="tabs" aria-label="Assignment status">
             {[

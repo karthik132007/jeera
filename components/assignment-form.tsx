@@ -15,18 +15,25 @@ import {
 export function AssignmentForm({
   students,
   teams,
+  recovered,
 }: {
+  recovered?: { id: string; title: string; filename: string };
   students: Option[];
   teams: Option[];
 }) {
   const [type, setType] = useState("individual");
+  const [all, setAll] = useState(!recovered);
+  const options = type === "team" ? teams : students;
+  const group = type === "team" ? "teams" : "students";
   return (
     <ActionForm
       operation="assignment.create"
       label="Save assignment"
-      hidden={{ type }}
+      preserveValues
+      disabled={!options.length}
+      hidden={{ type, ...(recovered ? { recovered: recovered.id } : {}) }}
     >
-      <Field name="title" label="Title" required />
+      <Field name="title" label="Title" value={recovered?.title} required />
       <TextArea name="description" label="Description" required />
       <TextArea name="instructions" label="Instructions" required />
       <div className="form-grid">
@@ -51,20 +58,34 @@ export function AssignmentForm({
           required
         />
       </div>
-      <Check
-        name="batch"
-        label={
-          type === "team" ? "Assign to all teams" : "Assign to all students"
-        }
-        checked
-      />
-      <Select
-        key={type}
-        name="recipients"
-        label={type === "team" ? "Select teams" : "Select students"}
-        options={type === "team" ? teams : students}
-        multiple
-      />
+      {!options.length ? (
+        <p className="error-text" role="alert">
+          No {group} available. Choose another assignment type or add {group}{" "}
+          first.
+        </p>
+      ) : (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              name="batch"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+            />
+            Assign to all {group} ({options.length})
+          </label>
+          {!all && (
+            <Select
+              key={type}
+              name="recipients"
+              label={"Select at least one of the following " + group}
+              options={options}
+              multiple
+              required
+            />
+          )}
+        </>
+      )}
       <TextArea name="criteria" label="Evaluation criteria" />
       <TextArea name="requirements" label="Submission requirements" />
       <label>
@@ -81,12 +102,26 @@ export function AssignmentForm({
         maxLength={100000}
         placeholder="Paste a worksheet, page outline or starter code. Each student or team can edit a separate copy."
       />
-      <Files label="Starter or reference files" />
+      {recovered && (
+        <Field
+          name="recovered_filename"
+          label="Recovered file name"
+          value={recovered.filename}
+          required
+        />
+      )}
+      <Files
+        label={recovered ? "Additional files" : "Starter or reference files"}
+      />
       <small>
         Students can download PDFs, Word documents, ZIPs and other files, then
         upload their edited copies.
       </small>
-      <Check name="publish" label="Publish and notify recipients" checked />
+      <Check
+        name="publish"
+        label="Publish and notify recipients"
+        checked={!recovered}
+      />
     </ActionForm>
   );
 }

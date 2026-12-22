@@ -398,7 +398,27 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
       case "assignment.create": {
         const { batch, publish, deadline, ...v } = parse(assignment);
         const recipients = z.array(uuid).parse(form.getAll("recipients"));
+        if (!batch && !recipients.length)
+          throw Error("Choose at least one recipient before saving.");
+        const recovered = raw.recovered
+          ? {
+              path:
+                "reference/" +
+                w +
+                "/" +
+                user.id +
+                "/" +
+                uuid.parse(raw.recovered),
+              filename: z
+                .string()
+                .trim()
+                .min(1)
+                .max(240)
+                .parse(raw.recovered_filename),
+            }
+          : null;
         const files = await upload("reference", w);
+        if (recovered) files.unshift(recovered);
         result = await client.rpc("create_assignment", {
           w,
           details: { ...v, deadline: deadline + "Z" },

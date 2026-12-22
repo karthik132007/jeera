@@ -10,6 +10,8 @@ export function ActionForm({
   children,
   label = "Save changes",
   compact = false,
+  disabled = false,
+  preserveValues = false,
   confirm,
   variant = "default",
 }: {
@@ -18,6 +20,8 @@ export function ActionForm({
   children?: ReactNode;
   label?: string;
   compact?: boolean;
+  disabled?: boolean;
+  preserveValues?: boolean;
   confirm?: string;
   variant?: "default" | "outline" | "ghost";
 }) {
@@ -25,6 +29,7 @@ export function ActionForm({
   return (
     <form
       action={action}
+      onReset={preserveValues ? (event) => event.preventDefault() : undefined}
       className={compact ? "inline-form" : "form-stack"}
       onSubmit={(event) => {
         if (confirm && !window.confirm(confirm)) event.preventDefault();
@@ -35,7 +40,7 @@ export function ActionForm({
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       {children}
-      <Button variant={variant} disabled={pending}>
+      <Button variant={variant} disabled={pending || disabled}>
         {pending ? "Saving…" : label}
       </Button>
       {state.error && (

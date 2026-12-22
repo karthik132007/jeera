@@ -1,4 +1,4 @@
-import { rows, type Context } from "./supabase";
+import { service, rows, type Context } from "./supabase";
 import type {
   Assignment,
   Target,
@@ -66,4 +66,59 @@ export async function assignmentData(
     references: assignments.flatMap((a) => a.assignment_attachments ?? []),
     attachments: submissions.flatMap((s) => s.submission_attachments ?? []),
   };
+}
+
+// Unlinked uploads have no attachment row, so normal file access policies hide
+// them. Only inspect the authenticated mentor's own workspace folder.
+export async function unfinishedUploads(ctx: Context) {
+  if (!ctx.mentor || !process.env.SUPABASE_SERVICE_ROLE_KEY) return [];
+  const prefix = `reference/${ctx.id}/${ctx.user.id}`;
+  const bucket = service().storage.from("jeera-files");
+  const { data } = await bucket.list(prefix, {
+    limit: 50,
+    sortBy: { column: "created_at", order: "desc" },
+  });
+  const files =
+    data?.filter((f) => f.id && /^[a-f0-9-]{36}$/.test(f.name)) ?? [];
+  if (!files.length) return [];
+  const linked = await rows<{ path: string }>(
+    ctx.client
+      .from("assignment_attachments")
+      .select("path")
+      .in(
+        "path",
+        files.map((f) => prefix + "/" + f.name),
+      ),
+  );
+  return Promise.all(
+    files
+      .filter((f) => !linked.some((row) => row.path === prefix + "/" + f.name))
+      .slice(0, 5)
+      .map(async (f) => {
+        const path = prefix + "/" + f.name;
+        let title = "";
+        const markdown = f.metadata?.mimetype === "text/markdown";
+        if (markdown && f.metadata && f.metadata.size <= 65536) {
+          const { data } = await bucket.download(path);
+          title =
+            (await data?.text())
+              ?.match(/^#\s+([^\r\n]+)/m)?.[1]
+              .trim()
+              .slice(0, 180) ?? "";
+        }
+        const filename =
+          (title.replace(/[/\\]/g, "-") || "Reference") +
+          (markdown ? ".md" : "");
+        const { data } = await bucket.createSignedUrl(path, 300, {
+          download: filename,
+        });
+        return {
+          id: f.name,
+          title,
+          filename,
+          created: f.created_at,
+          url: data?.signedUrl,
+        };
+      }),
+  );
 }
