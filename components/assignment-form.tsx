@@ -1,11 +1,12 @@
 "use client";
 import type { Submission } from "@/lib/types";
 import { useFormStatus } from "react-dom";
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import { mutate } from "@/lib/actions";
+import { Button } from "./ui/button";
 import {
   ActionForm,
   Check,
-  Dialog,
   Field,
   Files,
   Select,
@@ -146,81 +147,105 @@ export function AssignmentEditor({
 }) {
   const [response, setResponse] = useState(draft.response);
   const [link, setLink] = useState(draft.drive_url ?? "");
-  const hidden = { id, revision: draft.revision };
+  const [revision, setRevision] = useState(draft.revision);
+  if (revision !== draft.revision) {
+    setRevision(draft.revision);
+    setResponse(draft.response);
+    setLink(draft.drive_url ?? "");
+  }
+  const [state, action, pending] = useActionState(
+    (previous: Parameters<typeof mutate>[0], form: FormData) => {
+      if (form.get("operation") === "assignment.draft") {
+        for (const field of [
+          "files",
+          "notes",
+          "repository_url",
+          "deployment_url",
+        ]) {
+          form.delete(field);
+        }
+      }
+      return mutate(previous, form);
+    },
+    {},
+  );
   return (
-    <div className="padded">
-      <ActionForm
-        operation="assignment.draft"
-        hidden={hidden}
-        label="Save draft"
-        variant="outline"
-      >
-        <div className="form-grid">
-          <label>
-            {team ? "Shared team draft" : "Your private draft"}
-            <DraftText
-              response={response}
-              setResponse={setResponse}
-              code={code}
-            />
-          </label>
-          <DriveLink value={link} onChange={setLink} />
-        </div>
-        <small>
-          {response !== draft.response || link !== (draft.drive_url ?? "")
-            ? "Unsaved edits · Save before leaving this page."
-            : "Saved " +
-              new Date(draft.updated_at)
-                .toISOString()
-                .slice(0, 16)
-                .replace("T", " ") +
-              " UTC"}{" "}
-          · Mentors see your work after submission.
-        </small>
-      </ActionForm>
-      <div className="row-actions">
-        <Dialog
-          title="Submit work"
-          trigger={latest ? "Submit revision" : "Submit work"}
-        >
-          <ActionForm
-            operation="assignment.submit"
-            hidden={hidden}
-            label="Submit version"
-          >
-            <DriveLink value={link} onChange={setLink} />
-            <label>
-              Current draft
-              <textarea
-                name="response"
-                rows={6}
-                readOnly
-                value={response}
-                className={code ? "assignment-code" : undefined}
-              />
-            </label>
-            <Field
-              label="GitHub repository URL"
-              name="repository_url"
-              type="url"
-              value={latest?.repository_url}
-            />
-            <Field
-              label="Deployment URL"
-              name="deployment_url"
-              type="url"
-              value={latest?.deployment_url}
-            />
-            <TextArea label="Notes" name="notes" />
-            <Files label="Completed files" />
-            <small>
-              Attachments are optional. Your current text will be included even
-              if you haven’t saved it.
-            </small>
-          </ActionForm>
-        </Dialog>
+    <form
+      className="padded form-stack"
+      action={action}
+      onReset={(event) => event.preventDefault()}
+    >
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="revision" value={draft.revision} />
+      <div className="form-grid">
+        <label>
+          {team ? "Shared team draft" : "Your private draft"}
+          <DraftText
+            response={response}
+            setResponse={setResponse}
+            code={code}
+          />
+        </label>
+        <DriveLink value={link} onChange={setLink} />
       </div>
-    </div>
+      <small>
+        {response !== draft.response || link !== (draft.drive_url ?? "")
+          ? "Unsaved changes to your response or Drive link."
+          : "Saved " +
+            new Date(draft.updated_at)
+              .toISOString()
+              .slice(0, 16)
+              .replace("T", " ") +
+            " UTC"}{" "}
+        · Drafts save only your response and Drive link.
+      </small>
+      <div className="form-grid">
+        <Field
+          label="GitHub repository URL"
+          name="repository_url"
+          type="url"
+          value={latest?.repository_url}
+        />
+        <Field
+          label="Deployment URL"
+          name="deployment_url"
+          type="url"
+          value={latest?.deployment_url}
+        />
+      </div>
+      <TextArea label="Notes" name="notes" />
+      <Files label="Completed files" />
+      <small>
+        Links, notes and files are optional. Submitting includes your latest
+        edits and sends this version to your mentor.
+      </small>
+      {state.error && (
+        <p role="alert" className="error-text">
+          {state.error}
+        </p>
+      )}
+      <div className="row-actions">
+        <Button
+          type="submit"
+          variant="outline"
+          name="operation"
+          value="assignment.draft"
+          disabled={pending}
+          formNoValidate
+        >
+          Save draft
+        </Button>
+        <Button
+          type="submit"
+          name="operation"
+          value="assignment.submit"
+          disabled={pending}
+        >
+          {latest ? "Submit revision" : "Submit work"}
+        </Button>
+        {pending && <small role="status">Saving…</small>}
+      </div>
+    </form>
   );
 }
 
@@ -244,7 +269,7 @@ function DraftText({
       onChange={(event) => setResponse(event.target.value)}
       spellCheck={!code}
       className={code ? "assignment-code" : undefined}
-      placeholder="Write your answer here or attach your edited files when submitting."
+      placeholder="Write your response here or add a link or file below."
     />
   );
 }

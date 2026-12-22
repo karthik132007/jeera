@@ -397,7 +397,6 @@ export async function Assignments({
               (!latest || current === "Revision Requested") &&
               (t.assignment_drafts ? (
                 <AssignmentEditor
-                  key={t.assignment_drafts.revision}
                   id={t.id}
                   draft={t.assignment_drafts}
                   latest={latest}
