@@ -4,8 +4,16 @@ import { notFound } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { assignmentStatus, displayDate } from "@/lib/domain";
-import type { Assignment, Profile, Target, Team } from "@/lib/types";
-import { ActionForm, Dialog, Field, Select, TextArea } from "./forms";
+import type {
+  Assignment,
+  Member,
+  Profile,
+  Submission,
+  Target,
+  Team,
+} from "@/lib/types";
+import { SubmissionRow } from "./assignment-review";
+import { ActionForm, Dialog } from "./forms";
 import { Badge, Empty, PageHead, Panel, Table } from "./presentation";
 import { AssignmentEditor, AssignmentForm } from "./assignment-form";
 import { FileLinks } from "./projects";
@@ -201,6 +209,97 @@ export async function Assignments({
     );
   }
   const a = assignments[0];
+  const teamMembers =
+    ctx.mentor && a.type === "team"
+      ? await rows<Member>(
+          client
+            .from("team_members")
+            .select("team_id,user_id,role")
+            .eq("workspace_id", ctx.id),
+        )
+      : [];
+  const names = new Map(profiles.map((p) => [p.id, p.full_name || p.username]));
+  const studentName = (userId: string) =>
+    names.get(userId) || "Student " + userId.slice(0, 8);
+  const roster = ctx.mentor
+    ? targets
+        .map((target) => {
+          const versions = target.assignment_submissions ?? [];
+          const name = target.user_id
+            ? studentName(target.user_id)
+            : teams.find((team) => team.id === target.team_id)?.name || "Team";
+          const members = target.team_id
+            ? teamMembers
+                .filter((m) => m.team_id === target.team_id)
+                .map((m) => studentName(m.user_id))
+                .sort()
+            : [];
+          return { target, name, members, versions, latest: versions[0] };
+        })
+        .sort(
+          (left, right) =>
+            Number(!!right.latest) - Number(!!left.latest) ||
+            left.name.localeCompare(right.name),
+        )
+    : [];
+  const submitted = roster.filter((row) => row.latest).length;
+  const renderHistory = (versions: Submission[]) =>
+    versions.map((s) => (
+      <details className="history" key={s.id} open={s.id === versions[0].id}>
+        <summary>
+          Version {s.version} ·{" "}
+          {new Date(s.created_at).toLocaleString("en", {
+            timeZone: "UTC",
+          })}{" "}
+          UTC
+        </summary>
+        <div className="padded preserve">
+          {s.response &&
+            (a.template_kind === "code" ? (
+              <pre className="assignment-code">{s.response}</pre>
+            ) : (
+              <p>{s.response}</p>
+            ))}
+          {s.notes && <p>{s.notes}</p>}
+          <div className="file-links">
+            {s.drive_url && (
+              <a href={s.drive_url} target="_blank" rel="noreferrer">
+                Open in Google Drive ↗
+              </a>
+            )}
+            {s.repository_url && (
+              <a href={s.repository_url} target="_blank" rel="noreferrer">
+                GitHub repository
+              </a>
+            )}
+            {s.deployment_url && (
+              <a href={s.deployment_url} target="_blank" rel="noreferrer">
+                Deployment
+              </a>
+            )}
+          </div>
+          <FileLinks
+            ctx={ctx}
+            files={attachments.filter((f) => f.submission_id === s.id)}
+          />
+          {reviews
+            .filter((e) => e.submission_id === s.id)
+            .map((e) => (
+              <div className="review-note" key={e.id}>
+                <Badge>{e.status}</Badge>{" "}
+                {e.marks !== null && (
+                  <strong>
+                    {e.marks} / {a.max_marks}
+                  </strong>
+                )}
+                <p>{e.feedback}</p>
+                <small>{displayDate(e.created_at)}</small>
+              </div>
+            ))}
+        </div>
+      </details>
+    ));
+
   return (
     <>
       <PageHead
@@ -283,156 +382,102 @@ export async function Assignments({
           </div>
         </Panel>
       )}
-      {targets.map((t) => {
-        const history = subs.filter((s) => s.target_id === t.id);
-        const latest = history[0];
-        const current = status(a, t);
-        const label = ctx.mentor
-          ? t.user_id
-            ? profiles.find((p) => p.id === t.user_id)?.full_name || "Student"
-            : teams.find((team) => team.id === t.team_id)?.name || "Team"
-          : "Your submission";
-        return (
-          <Panel
-            key={t.id}
-            title={label}
-            action={<Badge tone="rose">{current}</Badge>}
-          >
-            {history.map((s) => (
-              <details className="history" key={s.id} open={s.id === latest.id}>
-                <summary>
-                  Version {s.version} ·{" "}
-                  {new Date(s.created_at).toLocaleString("en", {
-                    timeZone: "UTC",
-                  })}{" "}
-                  UTC
-                </summary>
-                <div className="padded preserve">
-                  {s.response &&
-                    (a.template_kind === "code" ? (
-                      <pre className="assignment-code">{s.response}</pre>
-                    ) : (
-                      <p>{s.response}</p>
-                    ))}
-                  {s.notes && <p>{s.notes}</p>}
-                  <div className="file-links">
-                    {s.drive_url && (
-                      <a href={s.drive_url} target="_blank" rel="noreferrer">
-                        Open in Google Drive ↗
-                      </a>
-                    )}
-                    {s.repository_url && (
-                      <a
-                        href={s.repository_url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        GitHub repository
-                      </a>
-                    )}
-                    {s.deployment_url && (
-                      <a
-                        href={s.deployment_url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Deployment
-                      </a>
-                    )}
-                  </div>
-                  <FileLinks
-                    ctx={ctx}
-                    files={attachments.filter((f) => f.submission_id === s.id)}
-                  />
-                  {reviews
-                    .filter((e) => e.submission_id === s.id)
-                    .map((e) => (
-                      <div className="review-note" key={e.id}>
-                        <Badge>{e.status}</Badge>{" "}
-                        {e.marks !== null && (
-                          <strong>
-                            {e.marks} / {a.max_marks}
-                          </strong>
-                        )}
-                        <p>{e.feedback}</p>
-                        <small>{displayDate(e.created_at)}</small>
-                      </div>
-                    ))}
-                </div>
-              </details>
-            ))}
-            {ctx.mentor &&
-              latest &&
-              current !== "Evaluated" &&
-              current !== "Revision Requested" && (
-                <div className="padded">
-                  <Dialog title="Review submission" trigger="Review submission">
-                    <ActionForm
-                      operation="assignment.review"
-                      hidden={{ id: latest.id }}
-                      label="Save evaluation"
-                    >
-                      <Select
-                        name="decision"
-                        label="Decision"
-                        options={[
-                          "Under Review",
-                          "Revision Requested",
-                          "Evaluated",
-                        ]}
-                      />
-                      <Field
-                        name="marks"
-                        label={"Marks (max " + a.max_marks + ")"}
-                        type="number"
-                        min={0}
-                        max={a.max_marks}
-                      />
-                      <TextArea name="feedback" label="Feedback" />
-                    </ActionForm>
-                  </Dialog>
-                </div>
-              )}
-            {!ctx.mentor &&
-              (!latest || current === "Revision Requested") &&
-              (t.assignment_drafts ? (
-                <AssignmentEditor
-                  id={t.id}
-                  draft={t.assignment_drafts}
-                  latest={latest}
-                  code={a.template_kind === "code"}
-                  team={a.type === "team"}
-                />
-              ) : (
-                <div className="padded">
-                  <p>
-                    {a.type === "team"
-                      ? "Your team shares one draft."
-                      : "Only you can see your draft."}{" "}
-                    {a.template && !latest
-                      ? "Edits leave the original template unchanged."
-                      : ""}
-                  </p>
-                  <ActionForm
-                    compact
-                    operation="assignment.draft"
-                    hidden={{ id: t.id }}
-                    label={
-                      latest
-                        ? "Start revision"
-                        : a.template
-                          ? "Clone template"
-                          : "Start work"
+      {ctx.mentor ? (
+        <Panel
+          title="Submissions"
+          className="submission-roster"
+          description={
+            submitted +
+            " submitted · " +
+            (roster.length - submitted) +
+            " not submitted" +
+            (a.type === "team" ? " · One grade per team" : "")
+          }
+        >
+          {roster.length ? (
+            <Table
+              headers={[
+                a.type === "team" ? "Team / students" : "Student",
+                "Status",
+                "Drive link",
+                "Marks / " + a.max_marks,
+                "Feedback",
+                "Review",
+              ]}
+            >
+              {roster.map(({ target, name, versions, latest, members }) => (
+                <SubmissionRow
+                  key={latest?.id ?? target.id}
+                  name={name}
+                  members={members}
+                  latest={
+                    latest && {
+                      id: latest.id,
+                      drive_url: latest.drive_url,
+                      version: latest.version,
                     }
-                  />
-                </div>
+                  }
+                  review={latest?.assignment_evaluations[0]}
+                  maximum={a.max_marks}
+                  status={status(a, target)}
+                >
+                  {renderHistory(versions)}
+                </SubmissionRow>
               ))}
-            {!latest && ctx.mentor && (
-              <Empty title="Awaiting submission" icon={ClipboardList} />
-            )}
-          </Panel>
-        );
-      })}
+            </Table>
+          ) : (
+            <Empty title="No recipients assigned" icon={ClipboardList} />
+          )}
+        </Panel>
+      ) : (
+        targets.map((t) => {
+          const versions = t.assignment_submissions ?? [];
+          const latest = versions[0];
+          const current = status(a, t);
+          return (
+            <Panel
+              key={t.id}
+              title="Your submission"
+              action={<Badge tone="rose">{current}</Badge>}
+            >
+              {renderHistory(versions)}
+              {(!latest || current === "Revision Requested") &&
+                (t.assignment_drafts ? (
+                  <AssignmentEditor
+                    id={t.id}
+                    draft={t.assignment_drafts}
+                    latest={latest}
+                    code={a.template_kind === "code"}
+                    team={a.type === "team"}
+                  />
+                ) : (
+                  <div className="padded">
+                    <p>
+                      {a.type === "team"
+                        ? "Your team shares one draft."
+                        : "Only you can see your draft."}{" "}
+                      {a.template && !latest
+                        ? "Edits leave the original template unchanged."
+                        : ""}
+                    </p>
+                    <ActionForm
+                      compact
+                      operation="assignment.draft"
+                      hidden={{ id: t.id }}
+                      label={
+                        latest
+                          ? "Start revision"
+                          : a.template
+                            ? "Clone template"
+                            : "Start work"
+                      }
+                    />
+                  </div>
+                ))}
+            </Panel>
+          );
+        })
+      )}
     </>
   );
 }

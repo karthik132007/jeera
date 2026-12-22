@@ -4301,3 +4301,42 @@ select[multiple] {
   overflow-wrap: anywhere;
   text-transform: none;
 }
+
+.submission-roster td {
+  vertical-align: top;
+  padding: 14px 10px;
+  overflow-wrap: anywhere;
+}
+
+.submission-roster td:nth-child(3) a {
+  white-space: nowrap;
+}
+
+.submission-roster input[type="number"] {
+  min-width: 78px;
+}
+
+.submission-roster textarea {
+  min-width: 170px;
+}
+
+.submission-roster form {
+  display: grid;
+  gap: 6px;
+  min-width: 145px;
+}
+
+.review-toggle {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.review-toggle:hover {
+  text-decoration: underline;
+}
