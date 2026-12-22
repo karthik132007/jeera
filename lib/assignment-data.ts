@@ -14,6 +14,7 @@ type SubmissionHistory = Submission & {
 type Recipient = Target & {
   assignment_drafts?: {
     response: string;
+    drive_url: string | null;
     revision: string;
     updated_at: string;
   } | null;
@@ -31,7 +32,7 @@ export async function assignmentData(
 ) {
   // Detail pages need every version. Lists only display the latest status per recipient.
   const history = id
-    ? "*,assignment_attachments(*),assignment_targets(*,assignment_drafts(response,revision,updated_at),assignment_submissions(*,assignment_evaluations(*),submission_attachments(*)))"
+    ? "*,assignment_attachments(*),assignment_targets(*,assignment_drafts(response,drive_url,revision,updated_at),assignment_submissions(*,assignment_evaluations(*),submission_attachments(*)))"
     : "id,title,type,deadline,max_marks,published_at,assignment_targets(*,assignment_submissions(id,target_id,version,assignment_evaluations(id,submission_id,status,marks)))";
   const fields = countsOnly
     ? "id,title,type,deadline,max_marks,published_at,assignment_targets(id,assignment_id)"

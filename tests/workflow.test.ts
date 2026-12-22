@@ -319,7 +319,29 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
   await as(student);
   await clone();
   assert.equal(await draftText(), "First version");
+  const link = "https://drive.google.com/file/d/example/view?usp=sharing";
+  const beforeLink = await draftRevision();
+  await assert.rejects(
+    db.query("select save_assignment_draft($1,$2,'',$3)", [
+      target,
+      beforeLink,
+      "https://drive.google.com.example.org/file",
+    ]),
+  );
+  await db.query("select save_assignment_draft($1,$2,'',$3)", [
+    target,
+    beforeLink,
+    link,
+  ]);
+  assert.equal(
+    await scalar(
+      "select drive_url result from assignment_drafts where target_id=$1",
+      [target],
+    ),
+    link,
+  );
   const revision = await draftRevision();
+  assert.notEqual(revision, beforeLink);
   const submitLink = (drive_url: string) =>
     scalar<string>("select submit_assignment($1,$2,'[]') result", [
       target,
@@ -335,7 +357,7 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
     /Invalid Google Drive link/,
   );
   await assert.rejects(submitLink(""), /Add a response/);
-  const link = "https://drive.google.com/file/d/example/view?usp=sharing";
+
   const second = await submitLink(link);
   assert.notEqual(second, sub);
   await as(mentor);

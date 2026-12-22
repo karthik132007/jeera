@@ -134,12 +134,18 @@ export function AssignmentEditor({
   latest,
 }: {
   id: string;
-  draft: { response: string; revision: string; updated_at: string };
+  draft: {
+    drive_url: string | null;
+    response: string;
+    revision: string;
+    updated_at: string;
+  };
   code: boolean;
   team: boolean;
   latest?: Submission;
 }) {
   const [response, setResponse] = useState(draft.response);
+  const [link, setLink] = useState(draft.drive_url ?? "");
   const hidden = { id, revision: draft.revision };
   return (
     <div className="padded">
@@ -149,16 +155,19 @@ export function AssignmentEditor({
         label="Save draft"
         variant="outline"
       >
-        <label>
-          {team ? "Shared team draft" : "Your private draft"}
-          <DraftText
-            response={response}
-            setResponse={setResponse}
-            code={code}
-          />
-        </label>
+        <div className="form-grid">
+          <label>
+            {team ? "Shared team draft" : "Your private draft"}
+            <DraftText
+              response={response}
+              setResponse={setResponse}
+              code={code}
+            />
+          </label>
+          <DriveLink value={link} onChange={setLink} />
+        </div>
         <small>
-          {response !== draft.response
+          {response !== draft.response || link !== (draft.drive_url ?? "")
             ? "Unsaved edits · Save before leaving this page."
             : "Saved " +
               new Date(draft.updated_at)
@@ -179,17 +188,7 @@ export function AssignmentEditor({
             hidden={hidden}
             label="Submit version"
           >
-            <Field
-              label="Google Drive link"
-              name="drive_url"
-              type="url"
-              placeholder="https://drive.google.com/…"
-              value={latest?.drive_url}
-            />
-            <small>
-              Share the file or folder with your mentor as a Viewer, then paste
-              the link here. A link alone is enough to submit.
-            </small>
+            <DriveLink value={link} onChange={setLink} />
             <label>
               Current draft
               <textarea
@@ -247,5 +246,38 @@ function DraftText({
       className={code ? "assignment-code" : undefined}
       placeholder="Write your answer here or attach your edited files when submitting."
     />
+  );
+}
+
+function DriveLink({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <label>
+      Drive link
+      <input
+        type="url"
+        name="drive_url"
+        value={value}
+        readOnly={pending}
+        onChange={(event) => onChange(event.target.value)}
+        maxLength={2000}
+        placeholder="https://drive.google.com/…"
+      />
+      <small>
+        In Google Drive, open Share → General access. Choose{" "}
+        <strong>Anyone with the link</strong> and set the role to{" "}
+        <strong>Viewer</strong>. Copy the link and paste it here.
+      </small>
+      <small>
+        Anyone who gets the link can view the file. Share only your assignment.
+        You can submit the link alone.
+      </small>
+    </label>
   );
 }

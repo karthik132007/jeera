@@ -61,6 +61,14 @@ const issue = z.object({
   labels: list,
   acceptance_criteria: body,
 });
+const driveUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (url) => !url || /^https:\/\/(drive|docs)\.google\.com\/\S+$/i.test(url),
+    "Paste a Google Drive or Google Docs sharing link.",
+  );
 const assignmentText = z.string().max(100000);
 const assignment = z.object({
   title: short,
@@ -441,16 +449,18 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         break;
       }
       case "assignment.draft": {
-        const { id, revision, response } = parse(
+        const { id, revision, response, drive_url } = parse(
           textId.extend({
             revision: uuid.optional(),
             response: assignmentText.optional(),
+            drive_url: driveUrl.optional(),
           }),
         );
         result = await client.rpc("save_assignment_draft", {
           t: id,
           expected: revision ?? null,
           body: response ?? null,
+          link: drive_url ?? null,
         });
         break;
       }
@@ -461,17 +471,7 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
             response: assignmentText,
             revision: uuid.optional(),
             notes: body,
-            drive_url: z
-              .string()
-              .trim()
-              .max(2000)
-              .refine(
-                (url) =>
-                  !url ||
-                  /^https:\/\/(drive|docs)\.google\.com\/\S+$/i.test(url),
-                "Paste a Google Drive or Google Docs sharing link.",
-              )
-              .default(""),
+            drive_url: driveUrl.default(""),
             repository_url: optionalUrl,
             deployment_url: optionalUrl,
           }),
