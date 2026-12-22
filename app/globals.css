@@ -4293,3 +4293,11 @@ select[multiple] {
     scroll-behavior: auto !important;
   }
 }
+
+.assignment-code {
+  font-family: ui-monospace, monospace;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}

@@ -143,6 +143,8 @@ export type Assignment = {
   title: string;
   description: string;
   instructions: string;
+  template?: string;
+  template_kind?: "code" | "page";
   type: "individual" | "team";
   deadline: string;
   max_marks: number;
@@ -163,6 +165,7 @@ export type Submission = {
   version: number;
   response: string;
   repository_url: string | null;
+  drive_url: string | null;
   deployment_url: string | null;
   notes: string;
   created_at: string;

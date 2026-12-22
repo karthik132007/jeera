@@ -61,10 +61,13 @@ const issue = z.object({
   labels: list,
   acceptance_criteria: body,
 });
+const assignmentText = z.string().max(100000);
 const assignment = z.object({
   title: short,
   description: body,
   instructions: body,
+  template: assignmentText.default(""),
+  template_kind: z.enum(["page", "code"]).default("page"),
   type: z.enum(["individual", "team"]),
   deadline: z.iso.datetime({ local: true }),
   max_marks: number.positive().max(999999),
@@ -417,12 +420,38 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         result = await client.rpc("start_assignment", { t: id });
         break;
       }
+      case "assignment.draft": {
+        const { id, revision, response } = parse(
+          textId.extend({
+            revision: uuid.optional(),
+            response: assignmentText.optional(),
+          }),
+        );
+        result = await client.rpc("save_assignment_draft", {
+          t: id,
+          expected: revision ?? null,
+          body: response ?? null,
+        });
+        break;
+      }
       case "assignment.submit": {
         const { id, ...content } = parse(
           z.object({
             id: uuid,
-            response: body,
+            response: assignmentText,
+            revision: uuid.optional(),
             notes: body,
+            drive_url: z
+              .string()
+              .trim()
+              .max(2000)
+              .refine(
+                (url) =>
+                  !url ||
+                  /^https:\/\/(drive|docs)\.google\.com\/\S+$/i.test(url),
+                "Paste a Google Drive or Google Docs sharing link.",
+              )
+              .default(""),
             repository_url: optionalUrl,
             deployment_url: optionalUrl,
           }),

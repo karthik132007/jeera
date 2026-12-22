@@ -5,9 +5,9 @@ import { ClipboardList } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { assignmentStatus, displayDate } from "@/lib/domain";
 import type { Assignment, Profile, Target, Team } from "@/lib/types";
-import { ActionForm, Dialog, Field, Files, Select, TextArea } from "./forms";
+import { ActionForm, Dialog, Field, Select, TextArea } from "./forms";
 import { Badge, Empty, PageHead, Panel, Table } from "./presentation";
-import { AssignmentForm } from "./assignment-form";
+import { AssignmentEditor, AssignmentForm } from "./assignment-form";
 import { FileLinks } from "./projects";
 
 export async function Assignments({
@@ -217,7 +217,18 @@ export async function Assignments({
                 <p>{a.criteria}</p>
               </>
             )}
-            <FileLinks ctx={ctx} files={references} />
+            {references.length > 0 && (
+              <>
+                <h3>Starter & reference files</h3>
+                {!ctx.mentor && (
+                  <p>
+                    Download a copy, edit it on your device and attach it when
+                    submitting.
+                  </p>
+                )}
+                <FileLinks ctx={ctx} files={references} />
+              </>
+            )}
           </div>
         </Panel>
         <Panel title="Assignment details">
@@ -235,6 +246,19 @@ export async function Assignments({
           </div>
         </Panel>
       </div>
+      {a.template && (
+        <Panel
+          title={a.template_kind === "code" ? "Starter code" : "Starter page"}
+        >
+          <div className="padded preserve">
+            {a.template_kind === "code" ? (
+              <pre className="assignment-code">{a.template}</pre>
+            ) : (
+              a.template
+            )}
+          </div>
+        </Panel>
+      )}
       {targets.map((t) => {
         const history = subs.filter((s) => s.target_id === t.id);
         const latest = history[0];
@@ -260,9 +284,19 @@ export async function Assignments({
                   UTC
                 </summary>
                 <div className="padded preserve">
-                  {s.response && <p>{s.response}</p>}
+                  {s.response &&
+                    (a.template_kind === "code" ? (
+                      <pre className="assignment-code">{s.response}</pre>
+                    ) : (
+                      <p>{s.response}</p>
+                    ))}
                   {s.notes && <p>{s.notes}</p>}
                   <div className="file-links">
+                    {s.drive_url && (
+                      <a href={s.drive_url} target="_blank" rel="noreferrer">
+                        Open in Google Drive ↗
+                      </a>
+                    )}
                     {s.repository_url && (
                       <a
                         href={s.repository_url}
@@ -335,43 +369,41 @@ export async function Assignments({
                   </Dialog>
                 </div>
               )}
-            {!ctx.mentor && (!latest || current === "Revision Requested") && (
-              <div className="padded row-actions">
-                {!t.started_at && !latest && (
+            {!ctx.mentor &&
+              (!latest || current === "Revision Requested") &&
+              (t.assignment_drafts ? (
+                <AssignmentEditor
+                  key={t.assignment_drafts.revision}
+                  id={t.id}
+                  draft={t.assignment_drafts}
+                  latest={latest}
+                  code={a.template_kind === "code"}
+                  team={a.type === "team"}
+                />
+              ) : (
+                <div className="padded">
+                  <p>
+                    {a.type === "team"
+                      ? "Your team shares one draft."
+                      : "Only you can see your draft."}{" "}
+                    {a.template && !latest
+                      ? "Edits leave the original template unchanged."
+                      : ""}
+                  </p>
                   <ActionForm
                     compact
-                    variant="outline"
-                    operation="assignment.start"
+                    operation="assignment.draft"
                     hidden={{ id: t.id }}
-                    label="Mark in progress"
+                    label={
+                      latest
+                        ? "Start revision"
+                        : a.template
+                          ? "Clone template"
+                          : "Start work"
+                    }
                   />
-                )}
-                <Dialog
-                  title="Submit work"
-                  trigger={latest ? "Submit revision" : "Submit work"}
-                >
-                  <ActionForm
-                    operation="assignment.submit"
-                    hidden={{ id: t.id }}
-                    label="Submit version"
-                  >
-                    <TextArea label="Response" name="response" />
-                    <Field
-                      label="GitHub repository URL"
-                      name="repository_url"
-                      type="url"
-                    />
-                    <Field
-                      label="Deployment URL"
-                      name="deployment_url"
-                      type="url"
-                    />
-                    <TextArea label="Notes" name="notes" />
-                    <Files />
-                  </ActionForm>
-                </Dialog>
-              </div>
-            )}
+                </div>
+              ))}
             {!latest && ctx.mentor && (
               <Empty title="Awaiting submission" icon={ClipboardList} />
             )}

@@ -22,7 +22,7 @@ Run the acceptance checks against a staging workspace with test accounts.
 2. Create a team with a lead account. Request to join with the student account, approve the request, and confirm a student on a separate team cannot load the project URL.
 3. Create a project and one issue at each hierarchy level. Assign the task and move it on the board from the student account. Refresh and verify the status, activity, and Epic progress.
 4. Install the configured GitHub App, link a test repository, and open a PR with the issue key in its title. Review and merge it. Verify the issue association, GitHub status, activity timeline and assignee notification. Redeliver an event and confirm it produces a single record.
-5. Publish an assignment, verify the unread notification badge, upload a text response and file, request a revision, then grade the second version. Confirm both versions, download permission, feedback history, and mentor analytics.
+5. Publish an assignment with starter code and a PDF. Verify the unread notification badge. Clone the template as a student, edit it, save and reload. Check that another recipient sees the original code and the mentor cannot see the draft. Download the PDF, edit it locally and attach the completed copy when submitting. Request a revision, check that the editor starts with the previous response, then grade the second version. Confirm both versions, download permission, feedback history, and mentor analytics.
 6. Request a password reset, follow the recovery URL, and sign in with the updated password. Suspend the student and confirm private records are no longer accessible.
 
 [Supabase Next.js SSR setup](https://supabase.com/docs/guides/auth/server-side/creating-a-client)

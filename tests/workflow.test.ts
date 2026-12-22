@@ -209,6 +209,8 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
         title: "Build JEERA",
         description: "Description",
         instructions: "Instructions",
+        template_kind: "code",
+        template: "  // TODO",
         type: "individual",
         deadline: "2030-01-01T00:00:00Z",
         max_marks: 50,
@@ -225,7 +227,48 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
     "select id result from assignment_targets where assignment_id=$1",
     [assignment],
   );
+  const clone = () =>
+    db.query("select save_assignment_draft($1,null,null)", [target]);
+  const draftRevision = () =>
+    scalar<string>(
+      "select revision result from assignment_drafts where target_id=$1",
+      [target],
+    );
+  const draftText = () =>
+    scalar<string>(
+      "select response result from assignment_drafts where target_id=$1",
+      [target],
+    );
+  await clone();
+  assert.equal(await draftText(), "  // TODO");
+  const original = await draftRevision();
+  assert.ok(original);
+  await db.query("select save_assignment_draft($1,$2,'First version')", [
+    target,
+    original,
+  ]);
+  assert.equal(await draftText(), "First version");
+  await assert.rejects(
+    db.query("select save_assignment_draft($1,$2,'Old edit')", [
+      target,
+      original,
+    ]),
+    /draft changed/,
+  );
+  assert.equal(
+    await scalar("select template result from assignments where id=$1", [
+      assignment,
+    ]),
+    "  // TODO",
+  );
+  for (const viewer of [mentor, other]) {
+    await as(viewer);
+    assert.equal(await draftText(), undefined);
+    await assert.rejects(clone(), /access required/);
+  }
+  await as(student);
   const content = JSON.stringify({
+    revision: await draftRevision(),
     response: "First version",
     notes: "",
     repository_url: "",
@@ -254,6 +297,8 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
       ]),
     ],
   );
+  assert.equal(await draftText(), undefined);
+  await assert.rejects(clone(), /revision request/);
   await assert.rejects(
     db.query("select submit_assignment($1,$2,'[]')", [target, content]),
   );
@@ -272,12 +317,35 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
     [sub],
   );
   await as(student);
-  const second = await scalar<string>(
-    "select submit_assignment($1,$2,'[]') result",
-    [target, content],
+  await clone();
+  assert.equal(await draftText(), "First version");
+  const revision = await draftRevision();
+  const submitLink = (drive_url: string) =>
+    scalar<string>("select submit_assignment($1,$2,'[]') result", [
+      target,
+      JSON.stringify({
+        ...JSON.parse(content),
+        revision,
+        response: "",
+        drive_url,
+      }),
+    ]);
+  await assert.rejects(
+    submitLink("https://drive.google.com.example.org/file"),
+    /Invalid Google Drive link/,
   );
+  await assert.rejects(submitLink(""), /Add a response/);
+  const link = "https://drive.google.com/file/d/example/view?usp=sharing";
+  const second = await submitLink(link);
   assert.notEqual(second, sub);
   await as(mentor);
+  assert.equal(
+    await scalar(
+      "select drive_url result from assignment_submissions where id=$1",
+      [second],
+    ),
+    link,
+  );
   await assert.rejects(
     db.query("select review_assignment($1,'Evaluated',51,'Too high')", [
       second,
