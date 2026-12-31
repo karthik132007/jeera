@@ -464,6 +464,27 @@ export async function ProjectPage({
             <div className="padded">
               <ProjectForm project={project} profiles={people} />
             </div>
+            <div className="padded project-delete">
+              <ActionForm
+                operation="project.delete"
+                hidden={{ id }}
+                label="Delete project"
+                variant="outline"
+                confirm={`Permanently delete ${project.name} (${project.key}) for everyone? This cannot be undone.`}
+              >
+                <h3>Delete project</h3>
+                <p>
+                  This permanently removes all issues, sprints, files and
+                  project activity for everyone. Linked GitHub repositories stay
+                  on GitHub.
+                </p>
+                <Field
+                  label={`Type ${project.key} to confirm`}
+                  name="confirmation"
+                  required
+                />
+              </ActionForm>
+            </div>
           </Panel>
           <Panel title="Explicit project access">
             <div className="padded">

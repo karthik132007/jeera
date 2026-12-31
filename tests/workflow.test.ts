@@ -720,7 +720,43 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
     ).rows.length,
     1,
   );
+  const removeProject = (id: string, key: string) =>
+    scalar<string[]>("select delete_project($1,$2,$3) result", [
+      workspace,
+      id,
+      key,
+    ]);
+  await assert.rejects(removeProject(personalProject, "PER"), /cannot delete/);
+  await as(student);
+  await assert.rejects(removeProject(project, "JEA"), /cannot delete/);
+  await as(lead);
+  await assert.rejects(removeProject(project, "PER"), /project key/);
+  assert.deepEqual(await removeProject(project, "JEA"), [sharedPath]);
+  await as(other);
+  assert.deepEqual(await removeProject(personalProject, "PER"), []);
   await db.exec("reset role");
+  for (const table of [
+    "projects",
+    "issues",
+    "issue_comments",
+    "github_repositories",
+    "github_activity",
+  ]) {
+    assert.equal(
+      await scalar(`select count(*)::int result from ${table}`),
+      0,
+      table,
+    );
+  }
+  for (const table of ["workspace_documents", "activity_logs"]) {
+    assert.equal(
+      await scalar(
+        `select count(*)::int result from ${table} where project_id is not null`,
+      ),
+      0,
+      table,
+    );
+  }
   await db.query(
     "update workspace_members set active=false where workspace_id=$1",
     [workspace],

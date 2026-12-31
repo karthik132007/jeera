@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { workspace } from "./supabase";
+import { service, workspace } from "./supabase";
 import { issueTypes, statuses, priorities, projectStatuses } from "./types";
 import { projectKey } from "./domain";
 import type { Result } from "./auth-actions";
@@ -270,6 +270,34 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
           .eq("id", id)
           .select("id")
           .single();
+        break;
+      }
+      case "project.delete": {
+        const { id, confirmation } = parse(
+          z.object({ id: uuid, confirmation: short }),
+        );
+        const { data, error } = await client.rpc("delete_project", {
+          w,
+          p: id,
+          confirmation,
+        });
+        if (error) throw Error(error.message);
+        // The database has committed. Cleanup failures must not invite a second delete.
+        try {
+          const paths = data as string[];
+          if (paths.length) {
+            const bucket = service().storage.from("jeera-files");
+            for (let i = 0; i < paths.length; i += 1000) {
+              const cleanup = await bucket.remove(paths.slice(i, i + 1000));
+              if (cleanup.error)
+                console.error("Project file cleanup failed", id, cleanup.error);
+            }
+          }
+        } catch (error) {
+          console.error("Project file cleanup failed", id, error);
+        }
+        result = { error: null };
+        destination = "/projects";
         break;
       }
       case "project.member": {

@@ -1404,6 +1404,11 @@ kbd {
   text-decoration: underline;
 }
 
+.project-delete .button.outline {
+  color: var(--danger);
+  border-color: currentColor;
+}
+
 .padded {
   padding: 16px 18px;
 }
