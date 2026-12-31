@@ -3,6 +3,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { appUrl, configured } from "./config";
+import { authErrorMessage } from "./auth-response";
 import { db, service, session } from "./supabase";
 
 export type Result = { error?: string; success?: string };
@@ -72,7 +73,7 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
     } = await client.auth.getUser();
     if (!user) return { error: "Open the password reset link first." };
     const { error } = await client.auth.updateUser({ password: password.data });
-    if (error) return { error: error.message };
+    if (error) return { error: authErrorMessage(error) };
     redirect("/dashboard");
   }
   if (!email.success) return { error: "Enter a valid email address." };
@@ -81,7 +82,7 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
       redirectTo: appUrl() + "/auth/confirm?flow=recovery",
     });
     return error
-      ? { error: error.message }
+      ? { error: authErrorMessage(error) }
       : {
           success: "If the account exists, a reset link will arrive by email.",
         };
@@ -105,12 +106,14 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
       });
       if (createError) {
         if (!/already|exists/i.test(createError.message))
-          return { error: createError.message };
+          return { error: authErrorMessage(createError) };
         const { error: existingLogin } = await signInWithoutVerification(
           client,
           email.data,
           password.data,
         );
+        if (existingLogin && existingLogin.code !== "invalid_credentials")
+          return { error: authErrorMessage(existingLogin) };
         if (existingLogin)
           return {
             error:
@@ -123,7 +126,7 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
         email.data,
         password.data,
       );
-      if (loginError) return { error: loginError.message };
+      if (loginError) return { error: authErrorMessage(loginError) };
       redirect("/dashboard");
     }
     const { data, error } = await client.auth.signUp({
@@ -131,7 +134,7 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
       password: password.data,
       options: { data: { full_name: name.data } },
     });
-    if (error) return { error: error.message };
+    if (error) return { error: authErrorMessage(error) };
     if (data.session) redirect("/dashboard");
     return {
       error:
@@ -143,7 +146,7 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
     email.data,
     password.data,
   );
-  if (error) return { error: error.message };
+  if (error) return { error: authErrorMessage(error) };
   if (!auth.user) return { error: "Unable to sign in. Try again." };
   if (portal === "mentor") {
     const { data: membership } = await client

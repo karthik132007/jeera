@@ -4,12 +4,14 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { configured, supabaseUrl, supabaseKey } from "./config";
+import { supabaseFetch } from "./auth-response";
 import type { Profile, Project } from "./types";
 
 export async function db() {
   if (!supabaseUrl || !supabaseKey) throw Error("Supabase is not configured");
   const jar = await cookies();
   return createServerClient(supabaseUrl, supabaseKey, {
+    global: { fetch: supabaseFetch },
     cookies: {
       getAll: () => jar.getAll(),
       setAll: (values) => {
