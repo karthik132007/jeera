@@ -6,6 +6,7 @@ import {
   Star,
   Users,
 } from "lucide-react";
+import { disconnectGitHub } from "@/lib/auth-actions";
 import { displayDate, initial } from "@/lib/domain";
 import type { GitHubCommit, GitHubUserProfile } from "@/lib/github";
 import { Badge, Empty, Panel } from "./presentation";
@@ -14,9 +15,12 @@ import { Button } from "./ui/button";
 const WEEKS = 13;
 export function githubIdentityNotice(notice: string) {
   if (notice === "connected") return "GitHub identity connected.";
+  if (notice === "disconnected") return "GitHub account disconnected.";
+  if (notice === "disconnect-failed")
+    return "Could not disconnect GitHub. Refresh your profile and try again.";
   if (notice === "denied") return "GitHub authorization was declined.";
   if (notice === "account-linked")
-    return "This GitHub account is connected to another JEERA account.";
+    return "This GitHub account is linked to another JEERA account. Choose a different GitHub account, or sign in to the original JEERA account and disconnect GitHub from its Profile.";
   return "GitHub authorization could not be completed. Try connecting again.";
 }
 
@@ -56,11 +60,13 @@ function commitCalendar(commits: GitHubCommit[]) {
 
 export function GitHubIdentity({
   username,
+  githubUserId,
   profile,
   notice,
   canConnect,
 }: {
   username: string | null;
+  githubUserId: number | null;
   profile: GitHubUserProfile | null;
   notice?: string;
   canConnect: boolean;
@@ -71,7 +77,11 @@ export function GitHubIdentity({
         {notice && (
           <p
             role="status"
-            className={notice === "connected" ? "success-text" : "error-text"}
+            className={
+              notice === "connected" || notice === "disconnected"
+                ? "success-text"
+                : "error-text"
+            }
           >
             {githubIdentityNotice(notice)}
           </p>
@@ -165,6 +175,11 @@ export function GitHubIdentity({
             GitHub connection is unavailable until the workspace integration is
             configured.
           </p>
+        )}
+        {githubUserId !== null && (
+          <form action={disconnectGitHub.bind(null, githubUserId)}>
+            <Button variant="ghost">Disconnect GitHub</Button>
+          </form>
         )}
       </div>
     </Panel>

@@ -179,6 +179,7 @@ async function ProfileGitHub({
     <>
       <GitHubIdentity
         username={github?.username ?? null}
+        githubUserId={profile?.github_user_id ?? null}
         profile={github?.profile ?? null}
         notice={notice}
         canConnect={githubIdentityConfigured()}

@@ -70,5 +70,6 @@ export async function GET(request: Request) {
     redirect_uri: callback(),
     state,
   }).toString();
+  if (!pid) next.searchParams.set("prompt", "select_account");
   return NextResponse.redirect(next);
 }

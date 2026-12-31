@@ -1,8 +1,9 @@
 "use server";
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { appUrl, configured } from "./config";
-import { db, service } from "./supabase";
+import { db, service, session } from "./supabase";
 
 export type Result = { error?: string; success?: string };
 const emailSchema = z.email().max(254);
@@ -163,4 +164,29 @@ export async function authenticate(_: Result, form: FormData): Promise<Result> {
 export async function signOut() {
   if (configured) await (await db()).auth.signOut();
   redirect("/login");
+}
+
+export async function disconnectGitHub(githubUserId: number) {
+  const user = await session();
+  if (!user) redirect("/login");
+  if (!z.int().positive().safeParse(githubUserId).success)
+    redirect("/profile?github=disconnect-failed");
+
+  const admin = adminClient();
+  if (!admin) redirect("/profile?github=disconnect-failed");
+  const { data, error } = await admin
+    .from("profiles")
+    .update({
+      github_user_id: null,
+      github_username: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", user.id)
+    .eq("github_user_id", githubUserId)
+    .select("id")
+    .maybeSingle();
+
+  if (error || !data) redirect("/profile?github=disconnect-failed");
+  revalidatePath("/profile");
+  redirect("/profile?github=disconnected");
 }
