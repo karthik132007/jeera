@@ -32,6 +32,10 @@ Mentors land on the mentor dashboard and can invite students, manage workspace s
 
 Signups create the account server-side as confirmed using `SUPABASE_SERVICE_ROLE_KEY` and sign the user in immediately, skipping email verification. Existing unverified accounts are confirmed automatically on their next sign-in. Without the service role key, signup relies on Supabase Auth email confirmation.
 
+## MCP integration
+
+JEERA includes an optional local Model Context Protocol (MCP) server for AI clients. It uses your normal JEERA account and existing Supabase permissions, with write tools disabled by default. See [MCP setup and tools](mcp/README.md) for configuration, supported operations, and verification.
+
 ## Verification
 
 ```sh

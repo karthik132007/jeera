@@ -1,0 +1,17 @@
+{
+  "name": "jeera-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env.local server.mjs",
+    "test": "node --test tests/operations.test.mjs tests/config.test.mjs",
+    "test:protocol": "node --test tests/protocol.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "@supabase/supabase-js": "^2.120.0",
+    "zod": "^4.6.7"
+  }
+}
